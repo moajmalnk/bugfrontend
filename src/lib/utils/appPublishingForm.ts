@@ -103,6 +103,13 @@ export interface AppPublishingFormData {
 
   promotional_video_url: string;
   notes: string;
+
+  /** Store review access — shared by Android/iOS Copy prompt prefill. */
+  login_url: string;
+  demo_email: string;
+  demo_password: string;
+  demo_backup: string;
+  country_code: string;
 }
 
 export const emptyAppPublishingForm = (): AppPublishingFormData => ({
@@ -144,6 +151,12 @@ export const emptyAppPublishingForm = (): AppPublishingFormData => ({
 
   promotional_video_url: '',
   notes: '',
+
+  login_url: '',
+  demo_email: '',
+  demo_password: '',
+  demo_backup: '',
+  country_code: '',
 });
 
 function asYesNo(v: unknown): YesNo {
@@ -205,6 +218,11 @@ export function parseAppPublishingForm(value?: string | null): AppPublishingForm
       android_store_description: String(parsed.android_store_description || '').slice(0, 4000),
       android_keywords: String(parsed.android_keywords || '').slice(0, 500),
       notes: String(parsed.notes || '').slice(0, 4000),
+      login_url: String(parsed.login_url || '').slice(0, 500),
+      demo_email: String(parsed.demo_email || '').slice(0, 255),
+      demo_password: String(parsed.demo_password || '').slice(0, 120),
+      demo_backup: String(parsed.demo_backup || '').slice(0, 200),
+      country_code: String(parsed.country_code || '').slice(0, 16),
     };
   } catch {
     return empty;
@@ -234,6 +252,11 @@ export function serializeAppPublishingForm(data: AppPublishingFormData): string 
     ios_bundle_id: data.ios_bundle_id.trim().slice(0, 255),
     promotional_video_url: data.promotional_video_url.trim().slice(0, 500),
     notes: data.notes.trim().slice(0, 4000),
+    login_url: data.login_url.trim().slice(0, 500),
+    demo_email: data.demo_email.trim().slice(0, 255),
+    demo_password: data.demo_password.trim().slice(0, 120),
+    demo_backup: data.demo_backup.trim().slice(0, 200),
+    country_code: data.country_code.trim().slice(0, 16),
     android_target_audience: [...data.android_target_audience],
     updated_at: new Date().toISOString(),
   };
@@ -285,7 +308,7 @@ export function getAppPublishingSteps(
   steps.push({
     id: 'assets',
     title: 'Store assets',
-    subtitle: 'Icons, screenshots, and notes',
+    subtitle: 'Icons, screenshots, review access, and notes',
   });
   return steps;
 }
@@ -338,6 +361,18 @@ export function validateAppPublishingStep(
       !/^https?:\/\//i.test(data.promotional_video_url.trim())
     ) {
       errors.promotional_video_url = 'Paste a full YouTube URL (https://…)';
+    }
+    if (data.login_url.trim() && !/^https?:\/\//i.test(data.login_url.trim())) {
+      errors.login_url = 'Paste a full login URL (https://…)';
+    }
+    if (data.demo_email.trim() && !data.demo_email.includes('@')) {
+      errors.demo_email = 'Enter a valid demo email';
+    }
+    if (data.android_console_email.trim() && !data.android_console_email.includes('@')) {
+      errors.android_console_email = 'Enter a valid email';
+    }
+    if (data.ios_apple_id_email.trim() && !data.ios_apple_id_email.includes('@')) {
+      errors.ios_apple_id_email = 'Enter a valid Apple ID email';
     }
   }
 

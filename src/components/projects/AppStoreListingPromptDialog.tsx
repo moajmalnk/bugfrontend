@@ -367,7 +367,17 @@ export function AppStoreListingPromptDialog({
                 placeholder="Admin / Agent"
               />
             </Field>
-            <Field className="sm:col-span-6" label="Push in this build">
+            <Field className="sm:col-span-3" label="Country code">
+              <Input
+                className="h-10 rounded-xl"
+                maxLength={16}
+                value={extras.country_code}
+                disabled={Boolean(busy)}
+                onChange={(e) => update('country_code', e.target.value.slice(0, 16))}
+                placeholder="IN / US"
+              />
+            </Field>
+            <Field className="sm:col-span-3" label="Push in this build">
               <Input
                 className="h-10 rounded-xl"
                 maxLength={40}

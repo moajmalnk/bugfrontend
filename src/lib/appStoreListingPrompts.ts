@@ -1,7 +1,8 @@
 /**
  * Why: Admins and assigned developers paste one MasHolidays-style Cursor
- * publish pack per platform from App Form data. A staff popup can fill
- * remaining gaps for one copy/download without extending the client form schema.
+ * publish pack per platform from App Form data. Store-review credentials
+ * (login URL, demo account, backup roles, country) persist on
+ * projects.app_publishing_form; the popup can still override for one copy.
  */
 
 import type { AppPublishingFormData } from '@/lib/utils/appPublishingForm';
@@ -16,7 +17,10 @@ export type StoreListingProject = {
   name?: string;
 };
 
-/** Ephemeral staff overrides — not persisted on projects.app_publishing_form. */
+/**
+ * Why: Staff overrides for one copy/download. Review credentials prefill from
+ * AppPublishingFormData when set; other gaps stay session-only.
+ */
 export type StoreListingPromptExtras = {
   version: string;
   marketing_url: string;
@@ -28,6 +32,7 @@ export type StoreListingPromptExtras = {
   demo_email: string;
   demo_password: string;
   demo_backup: string;
+  country_code: string;
   sign_in_required: string;
   shell_type: string;
   push_enabled: string;
@@ -62,6 +67,7 @@ export const emptyStoreListingPromptExtras = (): StoreListingPromptExtras => ({
   demo_email: '',
   demo_password: '',
   demo_backup: '',
+  country_code: '',
   sign_in_required: '',
   shell_type: '',
   push_enabled: '',
@@ -108,6 +114,11 @@ export function defaultStoreListingPromptExtras(
     support_url: form.support_url.trim(),
     privacy_policy_url: form.privacy_policy_url.trim(),
     data_deletion_url: form.data_deletion_url.trim(),
+    login_url: form.login_url.trim(),
+    demo_email: form.demo_email.trim(),
+    demo_password: form.demo_password.trim(),
+    demo_backup: form.demo_backup.trim(),
+    country_code: form.country_code.trim(),
     sign_in_required: 'Yes',
     shell_type: 'Flutter WebView shell',
     push_enabled: 'No',
@@ -177,7 +188,7 @@ function sharedUrlsBlock(
     `Privacy Policy:    ${pick(extras.privacy_policy_url, form.privacy_policy_url, 'privacy policy URL')}`,
     `Data deletion:     ${pick(extras.data_deletion_url, form.data_deletion_url, 'data deletion URL')}`,
     `Portal (in-app):   ${fill(extras.portal_url, 'portal / WebView URL')}`,
-    `Login (review):    ${fill(extras.login_url, 'reviewer login URL if different')}`,
+    `Login (review):    ${pick(extras.login_url, form.login_url, 'reviewer login URL if different')}`,
   ].join('\n');
 }
 
@@ -204,8 +215,8 @@ function reviewNotesSkeleton(
   appName: string,
   extras: StoreListingPromptExtras
 ): string {
-  const demoEmail = fill(extras.demo_email, 'demo email');
-  const demoPassword = fill(extras.demo_password, 'demo password');
+  const demoEmail = pick(extras.demo_email, form.demo_email, 'demo email');
+  const demoPassword = pick(extras.demo_password, form.demo_password, 'demo password');
   return [
     '--------------------------------------------------------------------------------',
     'APP REVIEW INFORMATION',
@@ -217,7 +228,9 @@ function reviewNotesSkeleton(
     `  Password: ${demoPassword}`,
     `Contact phone: ${fill(form.phone_number, 'App Review contact phone')}`,
     `Contact person: ${fill(form.contact_person, 'App Review contact name')}`,
-    `Backup roles: ${fill(extras.demo_backup, 'Admin / Agent / Customer if multi-role')}`,
+    `Country code: ${pick(extras.country_code, form.country_code, 'store / reviewer country code')}`,
+    `Backup roles: ${pick(extras.demo_backup, form.demo_backup, 'Admin / Agent / Customer if multi-role')}`,
+    `App Store Connect email: ${fill(form.ios_apple_id_email, 'App Store Connect / Apple ID email')}`,
     '',
     '--------------------------------------------------------------------------------',
     'Notes for Review — PASTE into App Review Information → Notes',
@@ -482,8 +495,8 @@ export function buildAndroidStoreListingPrompt(
     (appName.startsWith('[FILL')
       ? '[FILL — app name]'
       : `Initial release of ${appName}.`);
-  const demoEmail = fill(extras.demo_email, 'demo email');
-  const demoPassword = fill(extras.demo_password, 'demo password');
+  const demoEmail = pick(extras.demo_email, form.demo_email, 'demo email');
+  const demoPassword = pick(extras.demo_password, form.demo_password, 'demo password');
 
   return [
     '================================================================================',
@@ -539,6 +552,9 @@ export function buildAndroidStoreListingPrompt(
     `Demo password: ${demoPassword}`,
     `Contact phone: ${fill(form.phone_number, 'review contact phone')}`,
     `Contact person: ${fill(form.contact_person, 'review contact name')}`,
+    `Country code: ${pick(extras.country_code, form.country_code, 'store / reviewer country code')}`,
+    `Backup roles: ${pick(extras.demo_backup, form.demo_backup, 'Admin / Agent / Customer if multi-role')}`,
+    `Play Console email: ${fill(form.android_console_email, 'Play Console email')}`,
     `Instructions: ${fill(extras.review_steps, 'Launch → Login → key flows')}`,
     `Accounts created by: ${fill(extras.accounts_created_by, 'who creates accounts')}`,
     `IAP / subscriptions: ${fill(extras.has_iap, 'None / list')}`,

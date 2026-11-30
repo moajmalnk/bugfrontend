@@ -515,6 +515,49 @@ export function ProjectAppFormDetails({
               </DetailGroup>
             ) : null}
 
+            <DetailGroup title="Store review access" icon={SquareTerminal}>
+              <DetailItem
+                className="col-span-12 md:col-span-6"
+                label="Reviewer login URL"
+                value={form.login_url}
+                href={form.login_url || undefined}
+              />
+              <DetailItem
+                className="col-span-12 md:col-span-3"
+                label="Country code"
+                value={form.country_code}
+              />
+              <DetailItem
+                className="col-span-12 md:col-span-3"
+                label="Demo email"
+                value={form.demo_email}
+              />
+              <DetailItem
+                className="col-span-12 md:col-span-4"
+                label="Demo password"
+                value={form.demo_password}
+              />
+              <DetailItem
+                className="col-span-12 md:col-span-8"
+                label="Backup roles"
+                value={form.demo_backup}
+              />
+              {showAndroid ? (
+                <DetailItem
+                  className="col-span-12 md:col-span-6"
+                  label="Console email (Play Console)"
+                  value={form.android_console_email}
+                />
+              ) : null}
+              {showIos ? (
+                <DetailItem
+                  className="col-span-12 md:col-span-6"
+                  label="Console email (App Store Connect)"
+                  value={form.ios_apple_id_email}
+                />
+              ) : null}
+            </DetailGroup>
+
             <DetailGroup title="Assets & notes" icon={FileImage}>
               <DetailItem
                 className="col-span-12 md:col-span-6"

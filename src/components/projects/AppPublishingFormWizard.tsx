@@ -25,6 +25,8 @@ import {
   IOS_AGE_RATING_OPTIONS,
   IOS_CATEGORY_OPTIONS,
   IOS_LANGUAGE_OPTIONS,
+  needsAndroidSection,
+  needsIosSection,
   parseAppPublishingForm,
   PUBLISHING_ASSET_FOLDERS,
   PublishingAssetSlot,
@@ -1018,79 +1020,193 @@ export function AppPublishingFormWizard({
       )}
 
       {currentStep === 'assets' && (
-        <SectionCard
-          title="Store assets"
-          hint="Upload final creatives used on store listings. You can paste a YouTube URL for the promo video."
-        >
-          <div className="grid grid-cols-12 gap-4">
-            <div className="col-span-12 md:col-span-6">
-              <AssetUploadSlot
-                label="App icon"
-                hint="512 × 512 px PNG recommended"
-                slot="icon"
-                files={attachments}
-                uploading={uploadingSlot === 'icon'}
-                onPick={handleAssetUpload}
-              />
+        <>
+          <SectionCard
+            title="Store assets"
+            hint="Upload final creatives used on store listings. You can paste a YouTube URL for the promo video."
+          >
+            <div className="grid grid-cols-12 gap-4">
+              <div className="col-span-12 md:col-span-6">
+                <AssetUploadSlot
+                  label="App icon"
+                  hint="512 × 512 px PNG recommended"
+                  slot="icon"
+                  files={attachments}
+                  uploading={uploadingSlot === 'icon'}
+                  onPick={handleAssetUpload}
+                />
+              </div>
+              <div className="col-span-12 md:col-span-6">
+                <AssetUploadSlot
+                  label="Feature graphic"
+                  hint="1024 × 500 PNG/JPG (Play Store)"
+                  slot="feature_graphic"
+                  files={attachments}
+                  uploading={uploadingSlot === 'feature_graphic'}
+                  onPick={handleAssetUpload}
+                />
+              </div>
+              <div className="col-span-12 md:col-span-6">
+                <AssetUploadSlot
+                  label="Phone screenshots"
+                  hint="Upload multiple phone frames"
+                  slot="phone_screenshots"
+                  files={attachments}
+                  uploading={uploadingSlot === 'phone_screenshots'}
+                  onPick={handleAssetUpload}
+                />
+              </div>
+              <div className="col-span-12 md:col-span-6">
+                <AssetUploadSlot
+                  label="Tablet screenshots"
+                  hint="Optional tablet frames"
+                  slot="tablet_screenshots"
+                  files={attachments}
+                  uploading={uploadingSlot === 'tablet_screenshots'}
+                  onPick={handleAssetUpload}
+                />
+              </div>
+              <div className="col-span-12 space-y-2">
+                <Label htmlFor="promotional_video_url">Promotional video (YouTube URL)</Label>
+                <Input
+                  id="promotional_video_url"
+                  className={fieldClass}
+                  disabled={locked}
+                  value={form.promotional_video_url}
+                  onChange={(e) =>
+                    setField('promotional_video_url', e.target.value.slice(0, 500))
+                  }
+                  placeholder="https://www.youtube.com/watch?v=…"
+                />
+                <FieldError message={errors.promotional_video_url} />
+              </div>
             </div>
-            <div className="col-span-12 md:col-span-6">
-              <AssetUploadSlot
-                label="Feature graphic"
-                hint="1024 × 500 PNG/JPG (Play Store)"
-                slot="feature_graphic"
-                files={attachments}
-                uploading={uploadingSlot === 'feature_graphic'}
-                onPick={handleAssetUpload}
-              />
+          </SectionCard>
+
+          <SectionCard
+            title="Store review access"
+            hint="Saved with the app form and prefilled into Copy Android / Copy iOS store prompts for reviewer notes."
+          >
+            <div className="grid grid-cols-12 gap-4">
+              <div className="col-span-12 md:col-span-6 space-y-2">
+                <Label htmlFor="login_url">Reviewer login URL</Label>
+                <Input
+                  id="login_url"
+                  className={fieldClass}
+                  disabled={locked}
+                  maxLength={500}
+                  value={form.login_url}
+                  onChange={(e) => setField('login_url', e.target.value.slice(0, 500))}
+                  placeholder="https://…/login"
+                />
+                <FieldError message={errors.login_url} />
+              </div>
+              <div className="col-span-12 md:col-span-6 space-y-2">
+                <Label htmlFor="country_code">Country code</Label>
+                <Input
+                  id="country_code"
+                  className={fieldClass}
+                  disabled={locked}
+                  maxLength={16}
+                  value={form.country_code}
+                  onChange={(e) => setField('country_code', e.target.value.slice(0, 16))}
+                  placeholder="IN / US / AE"
+                />
+              </div>
+              <div className="col-span-12 md:col-span-6 space-y-2">
+                <Label htmlFor="demo_email">Demo email</Label>
+                <Input
+                  id="demo_email"
+                  type="email"
+                  className={fieldClass}
+                  disabled={locked}
+                  maxLength={255}
+                  value={form.demo_email}
+                  onChange={(e) => setField('demo_email', e.target.value.slice(0, 255))}
+                  placeholder="reviewer@example.com"
+                />
+                <FieldError message={errors.demo_email} />
+              </div>
+              <div className="col-span-12 md:col-span-6 space-y-2">
+                <Label htmlFor="demo_password">Demo password</Label>
+                <Input
+                  id="demo_password"
+                  className={fieldClass}
+                  disabled={locked}
+                  maxLength={120}
+                  value={form.demo_password}
+                  onChange={(e) => setField('demo_password', e.target.value.slice(0, 120))}
+                  placeholder="Store reviewer password"
+                  autoComplete="off"
+                />
+              </div>
+              <div className="col-span-12 space-y-2">
+                <Label htmlFor="demo_backup">Backup roles / accounts</Label>
+                <Input
+                  id="demo_backup"
+                  className={fieldClass}
+                  disabled={locked}
+                  maxLength={200}
+                  value={form.demo_backup}
+                  onChange={(e) => setField('demo_backup', e.target.value.slice(0, 200))}
+                  placeholder="Admin / Agent / Customer"
+                />
+              </div>
+              {needsAndroidSection(form.publish_platforms) ? (
+                <div className="col-span-12 md:col-span-6 space-y-2">
+                  <Label htmlFor="review_android_console_email">
+                    Console email (Play Console)
+                  </Label>
+                  <Input
+                    id="review_android_console_email"
+                    type="email"
+                    className={fieldClass}
+                    disabled={locked}
+                    maxLength={255}
+                    value={form.android_console_email}
+                    onChange={(e) =>
+                      setField('android_console_email', e.target.value.slice(0, 255))
+                    }
+                    placeholder="play-console@example.com"
+                  />
+                  <FieldError message={errors.android_console_email} />
+                </div>
+              ) : null}
+              {needsIosSection(form.publish_platforms) ? (
+                <div className="col-span-12 md:col-span-6 space-y-2">
+                  <Label htmlFor="review_ios_apple_id_email">
+                    Console email (App Store Connect)
+                  </Label>
+                  <Input
+                    id="review_ios_apple_id_email"
+                    type="email"
+                    className={fieldClass}
+                    disabled={locked}
+                    maxLength={255}
+                    value={form.ios_apple_id_email}
+                    onChange={(e) =>
+                      setField('ios_apple_id_email', e.target.value.slice(0, 255))
+                    }
+                    placeholder="apple-id@example.com"
+                  />
+                  <FieldError message={errors.ios_apple_id_email} />
+                </div>
+              ) : null}
+              <div className="col-span-12 space-y-2">
+                <Label htmlFor="notes">Notes for the publishing team</Label>
+                <Textarea
+                  id="notes"
+                  className={cn(fieldClass, 'min-h-[100px]')}
+                  maxLength={4000}
+                  disabled={locked}
+                  value={form.notes}
+                  onChange={(e) => setField('notes', e.target.value.slice(0, 4000))}
+                  placeholder="Anything reviewers or publishers should know"
+                />
+              </div>
             </div>
-            <div className="col-span-12 md:col-span-6">
-              <AssetUploadSlot
-                label="Phone screenshots"
-                hint="Upload multiple phone frames"
-                slot="phone_screenshots"
-                files={attachments}
-                uploading={uploadingSlot === 'phone_screenshots'}
-                onPick={handleAssetUpload}
-              />
-            </div>
-            <div className="col-span-12 md:col-span-6">
-              <AssetUploadSlot
-                label="Tablet screenshots"
-                hint="Optional tablet frames"
-                slot="tablet_screenshots"
-                files={attachments}
-                uploading={uploadingSlot === 'tablet_screenshots'}
-                onPick={handleAssetUpload}
-              />
-            </div>
-            <div className="col-span-12 space-y-2">
-              <Label htmlFor="promotional_video_url">Promotional video (YouTube URL)</Label>
-              <Input
-                id="promotional_video_url"
-                className={fieldClass}
-                disabled={locked}
-                value={form.promotional_video_url}
-                onChange={(e) =>
-                  setField('promotional_video_url', e.target.value.slice(0, 500))
-                }
-                placeholder="https://www.youtube.com/watch?v=…"
-              />
-              <FieldError message={errors.promotional_video_url} />
-            </div>
-            <div className="col-span-12 space-y-2">
-              <Label htmlFor="notes">Notes for the publishing team</Label>
-              <Textarea
-                id="notes"
-                className={cn(fieldClass, 'min-h-[100px]')}
-                maxLength={4000}
-                disabled={locked}
-                value={form.notes}
-                onChange={(e) => setField('notes', e.target.value.slice(0, 4000))}
-                placeholder="Anything reviewers or publishers should know"
-              />
-            </div>
-          </div>
-        </SectionCard>
+          </SectionCard>
+        </>
       )}
 
       <div className="sticky bottom-3 z-10 rounded-2xl border border-border/70 bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/80 p-3 sm:p-4 shadow-lg">
