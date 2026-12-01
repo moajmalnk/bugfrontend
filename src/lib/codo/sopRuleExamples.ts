@@ -249,17 +249,17 @@ if (import.meta.env.DEV) {
     language: 'JavaScript',
   },
   dev_rule_24: {
-    bad: `const KEY = "sk_live_abc123"; // Hardcoded in source`,
-    good: `// .env
-VITE_API_URL=https://api.example.com
+    bad: `// config.php committed with live secrets
+define('DB_PASS', 'RealProdPassword!');
+define('JWT_SECRET', 'live-jwt-abc');
+// README: "Login with admin / SuperSecret123"`,
+    good: `// config.php (committed template — placeholders only)
+define('DB_PASS', 'CHANGE_ME');
+define('JWT_SECRET', 'CHANGE_ME');
 
-// code
-const apiUrl = import.meta.env.VITE_API_URL;
-
-// .gitignore
-.env
-.env.local`,
-    language: 'JavaScript',
+// config.local.php (gitignored) or .env — real values
+// .gitignore: config.local.php, .env, .env.local`,
+    language: 'PHP',
   },
   dev_rule_25: {
     bad: 'function calc() { /* undocumented magic */ }',
@@ -581,21 +581,23 @@ LIMIT 20 OFFSET 0;`,
     language: 'SQL',
   },
   dev_rule_60: {
-    bad: '{isAdmin && <DeleteButton />} // backend DELETE endpoint accepts any logged-in user',
+    bad: '{isAdmin && <DeleteButton />} // backend DELETE accepts any token; webhook has no secret',
     good: `// Every protected endpoint checks role AND resource access server-side
 $user = $this->requireAuth();
 if (!$this->canManageProject($user, $projectId)) {
   $this->sendJsonResponse(403, 'Forbidden');
   return;
-}`,
+}
+// Webhooks / cron that mutate tenants: shared secret before any write (Rule 93)`,
     language: 'PHP',
   },
   dev_rule_61: {
-    bad: 'Staging .env still has DB_HOST=prod-db and the live payment gateway key.',
-    good: `# .env.development   → DB_NAME=app_dev,     PAYMENT_KEY=test_...
-# .env.staging       → DB_NAME=app_staging, PAYMENT_KEY=test_...
-# .env.production    → DB_NAME=app_prod,    PAYMENT_KEY=live_...
-# Boot check: refuse to start if APP_ENV != production but DB_NAME = app_prod`,
+    bad: 'Staging .env still has DB_HOST=prod-db; production runs CHANGE_ME JWT from committed config.php.',
+    good: `# Prefer config.local.php / env over committed templates for secrets
+# .env.development → DB_NAME=app_dev,     PAYMENT_KEY=test_...
+# .env.staging     → DB_NAME=app_staging, PAYMENT_KEY=test_...
+# .env.production  → DB_NAME=app_prod,    PAYMENT_KEY=live_...
+# Boot check: refuse CHANGE_ME JWT / empty webhook secret / non-prod → prod DB`,
     language: 'Shell',
   },
   dev_rule_62: {
@@ -869,11 +871,12 @@ navigationDelegate: (NavigationRequest req) async {
     language: 'QA Checklist',
   },
   qa_permission_boundary: {
-    bad: 'Delete button is hidden for testers, so permissions were marked as passed.',
+    bad: 'Delete button is hidden for testers, so permissions were marked as passed. Webhook never curl-tested without secret.',
     good: `1. Run each critical action as authorized user, unauthorized user, wrong role, expired session
 2. Also call the API directly (curl / Postman) with each identity
-3. Backend must return 401 / 403 for disallowed calls
-4. Pass only if the server enforces every boundary`,
+3. Privileged webhook without secret → 403 (or 503 if unconfigured)
+4. Backend must return 401 / 403 for disallowed calls
+5. Pass only if the server enforces every boundary`,
     language: 'QA Checklist',
   },
   qa_pagination_integrity: {
@@ -1322,6 +1325,61 @@ android: InAppWebViewSettings(
 4. intent:// never opens Play Store inside WebView
 5. After UPI return, checkout usable (no blind reload loss)
 6. Pass only if BOTH platforms pass — reject ID/QR-only, Any-UPI-only, emulator-only`,
+    language: 'QA Checklist',
+  },
+  // ── Security: webhook / secrets / prod config (Feezo incidents) ──────────
+  // Analytics aliases: sec_rule_webhook_auth, sec_rule_no_committed_secrets,
+  // sec_rule_config_load_order, sec_rule_webhook_qa
+  dev_rule_93: {
+    bad: `// api/webhooks/incoming.php — no secret check
+$action = $_POST['action'] ?? '';
+$school = $_POST['school'] ?? '';
+updateSchoolStatus($school, $action); // anyone can Suspend/Activate`,
+    good: `$expected = getenv('WEBHOOK_SECRET') ?: '';
+$provided = $_SERVER['HTTP_X_WEBHOOK_SECRET'] ?? '';
+if ($expected === '') {
+  http_response_code(503); // fail closed — secret not configured
+  exit;
+}
+if (!hash_equals($expected, (string)$provided)) {
+  http_response_code(403); // before any DB write
+  exit;
+}
+// Only then mutate tenant state
+updateSchoolStatus($school, $action);`,
+    language: 'PHP',
+  },
+  dev_rule_94: {
+    bad: `// config.php + README committed with live values
+define('DB_PASS', 'FeezoProd!2024');
+define('CASHFREE_SECRET', 'cfsk_ma_prod_...');
+// README: Default admin password is Admin@12345`,
+    good: `// config.php (tracked) — placeholders only
+define('DB_PASS', 'CHANGE_ME');
+define('CASHFREE_SECRET', 'CHANGE_ME');
+
+// config.local.php or .env (gitignored) — real secrets
+// After any leak: rotate DB, JWT, payment, AI, admin password`,
+    language: 'PHP',
+  },
+  dev_rule_95: {
+    bad: `// Always load committed config.php last → overwrites local secrets
+require 'config.local.php';
+require 'config.php'; // CHANGE_ME JWT wins in production`,
+    good: `// Template first for structure, then local/env wins for secrets
+require 'config.php';
+if (is_file(__DIR__ . '/config.local.php')) {
+  require __DIR__ . '/config.local.php';
+}
+// Deploy gate: refuse CHANGE_ME JWT / empty WEBHOOK_SECRET in production`,
+    language: 'PHP',
+  },
+  qa_webhook_privileged_auth: {
+    bad: 'Skipped webhook curl; tested Suspend on a real school tenant “just once”.',
+    good: `1. curl POST webhook without X-Webhook-Secret → expect 403 (or 503 if unconfigured)
+2. curl with correct secret on disposable test tenant → success
+3. Never mutate real tenant status for “testing”
+4. Pass only if unauthenticated privileged POST cannot write`,
     language: 'QA Checklist',
   },
 

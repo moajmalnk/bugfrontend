@@ -101,9 +101,10 @@ export const appPublishingLinkService = {
   },
 
   async revokeLink(projectId: string): Promise<void> {
+    // Why: DELETE body is optional — PHP accepts ?project_id=; @types/axios 0.9
+    // also rejects AxiosRequestConfig.data on delete().
     const response = await apiClient.delete<{ success: boolean; message?: string }>(
-      `/projects/app_publishing_link.php?project_id=${encodeURIComponent(projectId)}`,
-      { data: { project_id: projectId } }
+      `/projects/app_publishing_link.php?project_id=${encodeURIComponent(projectId)}`
     );
     if (!response.data.success) {
       throw new Error(response.data.message || 'Could not revoke link');

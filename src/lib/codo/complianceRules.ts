@@ -180,7 +180,7 @@ export const DEVELOPER_RULES: DeveloperRule[] = [
     number: 24,
     titleEn: 'Secret Variable Isolation',
     description:
-      'All API keys and secrets must reside strictly in .env and be excluded via .gitignore.\n\nMalayalam: എല്ലാ API കീകളും സീക്രട്ടുകളും .env-ൽ മാത്രം സൂക്ഷിക്കുകയും .gitignore വഴി ഒഴിവാക്കുകയും വേണം.',
+      'All API keys and secrets must reside strictly in .env or gitignored config.local.php and be excluded via .gitignore. Never commit real secrets in config.php, README, docs, or example files — placeholders only. After any secret exposure, rotate DB, JWT, payment keys, AI keys, and admin passwords immediately (see also Rules 94–95).\n\nMalayalam: എല്ലാ API കീകളും സീക്രട്ടുകളും .env അല്ലെങ്കിൽ gitignored config.local.php-ൽ മാത്രം; .gitignore വഴി ഒഴിവാക്കുക. config.php / README / docs-ൽ യഥാർത്ഥ secrets commit ചെയ്യരുത് — placeholders മാത്രം. Leak ആയാൽ DB, JWT, payment, AI, admin password ഉടൻ rotate ചെയ്യുക (Rules 94–95 കൂടി).',
   },
   {
     key: 'dev_rule_25',
@@ -404,14 +404,14 @@ export const DEVELOPER_RULES: DeveloperRule[] = [
     number: 60,
     titleEn: 'Backend Authorization',
     description:
-      'Frontend permission hiding is not security. Every protected backend endpoint must independently verify the caller\'s identity, role and access to the specific resource. Never trust hidden buttons, frontend roles, route visibility or client-side checks.\n\nMalayalam: ഫ്രണ്ട്എൻഡിൽ ബട്ടൺ മറയ്ക്കുന്നത് സെക്യൂരിറ്റി അല്ല. ഓരോ സംരക്ഷിത ബാക്കെൻഡ് എൻഡ്‌പോയിന്റും യൂസറുടെ റോളും റിസോഴ്സ് ആക്സസും സ്വതന്ത്രമായി പരിശോധിക്കണം.',
+      'Frontend permission hiding is not security. Every protected backend endpoint must independently verify the caller\'s identity, role and access to the specific resource. Never trust hidden buttons, frontend roles, route visibility or client-side checks. Incoming webhooks, cron hooks, and other machine-to-machine endpoints that mutate tenant state also count as protected — they need a shared secret (or equivalent) before any write (see Rule 93).\n\nMalayalam: ഫ്രണ്ട്എൻഡിൽ ബട്ടൺ മറയ്ക്കുന്നത് സെക്യൂരിറ്റി അല്ല. ഓരോ സംരക്ഷിത ബാക്കെൻഡ് എൻഡ്‌പോയിന്റും യൂസറുടെ റോളും റിസോഴ്സ് ആക്സസും സ്വതന്ത്രമായി പരിശോധിക്കണം. Tenant state മാറ്റുന്ന webhook/cron/M2M endpoints-നും shared secret (Rule 93) നിർബന്ധം.',
   },
   {
     key: 'dev_rule_61',
     number: 61,
     titleEn: 'Environment Isolation',
     description:
-      'Development, staging and production must use separate databases, credentials, API endpoints, storage, secrets and third-party keys. Production must never accidentally point to development or test resources, and non-production must never write to production data.\n\nMalayalam: ഡെവലപ്മെന്റ്, സ്റ്റേജിംഗ്, പ്രൊഡക്ഷൻ എന്നിവയ്ക്ക് വേറിട്ട ഡാറ്റാബേസ്, ക്രെഡൻഷ്യൽ, API എൻഡ്‌പോയിന്റ്, സ്റ്റോറേജ്, സീക്രട്ട്, തേർഡ്-പാർട്ടി കീകൾ വേണം. പ്രൊഡക്ഷൻ ഒരിക്കലും ടെസ്റ്റ് റിസോഴ്സുകൾ ഉപയോഗിക്കരുത്.',
+      'Development, staging and production must use separate databases, credentials, API endpoints, storage, secrets and third-party keys. Production must never accidentally point to development or test resources, and non-production must never write to production data. Production must prefer config.local.php / env over committed templates for secrets; refuse CHANGE_ME JWT, empty webhook secrets, or placeholder DB credentials in production (see Rule 95).\n\nMalayalam: ഡെവലപ്മെന്റ്, സ്റ്റേജിംഗ്, പ്രൊഡക്ഷൻ എന്നിവയ്ക്ക് വേറിട്ട ഡാറ്റാബേസ്, ക്രെഡൻഷ്യൽ, API എൻഡ്‌പോയിന്റ്, സ്റ്റോറേജ്, സീക്രട്ട്, തേർഡ്-പാർട്ടി കീകൾ വേണം. പ്രൊഡക്ഷൻ ഒരിക്കലും ടെസ്റ്റ് റിസോഴ്സുകൾ ഉപയോഗിക്കരുത്. Production secrets-ന് config.local.php / env മുൻഗണന; CHANGE_ME JWT / ശൂന്യ webhook secret / placeholder DB credentials റിജക്ട് (Rule 95).',
   },
   {
     key: 'dev_rule_62',
@@ -630,6 +630,27 @@ export const DEVELOPER_RULES: DeveloperRule[] = [
     description:
       'Hosted payment links often also need the payment provider (e.g. Cashfree Support) to enable “UPI Intent in JS SDK / WebView” on the merchant. Request that merchant/feature flag ONLY after the native JS bridge (Rules 88–90) and deep-link / intent handler (Rules 68, 91) are in a testable build on physical devices. Icons may take 30–40 minutes after enablement. Document the request, merchant id, and verification time. Provider docs (Cashfree): https://www.cashfree.com/docs/payments/online/mobile/misc/upi_intent_support_js_sdk — apply the same sequencing for equivalent providers. Severity: mandatory process gate (not a substitute for the bridge). Failure signals: bridge missing but flag requested; flag enabled but still only UPI ID/QR because window.Android / nativeProcess absent.\n\nMalayalam: Merchant-ൽ UPI Intent-in-WebView flag ചോദിക്കുന്നത് native bridge+deep-link testable build-നു് ശേഷം മാത്രം. Enable-നു് ശേഷം icons 30–40 മിനിറ്റ് എടുത്തേക്കാം. Bridge ഇല്ലാതെ flag മാത്രം പോരാ.',
   },
+  {
+    key: 'dev_rule_93',
+    number: 93,
+    titleEn: 'Incoming Webhook Shared-Secret Gate',
+    description:
+      'Incoming webhooks and machine-to-machine endpoints that mutate tenant state (suspend, activate, billing, role changes) must require a shared secret before any database write. Read the secret from a header such as X-Webhook-Secret or X-Feezo-Webhook-Secret. Compare with hash_equals against the env/config secret. Missing or wrong secret → 403 before any DB write. Unconfigured/empty secret → 503 (fail closed). Live verify: no secret → 403; correct secret → success. Never leave these endpoints open to unauthenticated POSTs. Frontend note: public browser bundles must never hardcode the webhook secret; only trusted server-to-server callers send it from env.\n\nMalayalam: Tenant state മാറ്റുന്ന incoming webhook/M2M എൻഡ്‌പോയിന്റുകൾക്ക് DB write-ന് മുമ്പ് shared secret നിർബന്ധം. Header (X-Webhook-Secret / X-Feezo-Webhook-Secret) env secret-നോട് hash_equals. തെറ്റ്/ഇല്ല → 403; secret configure ചെയ്തിട്ടില്ല → 503 (fail closed). Live: secret ഇല്ലാതെ 403; ശരിയായ secret-ോടെ success. Public frontend-ൽ secret hardcode ചെയ്യരുത്.',
+  },
+  {
+    key: 'dev_rule_94',
+    number: 94,
+    titleEn: 'No Live Secrets in Committed Config or Docs',
+    description:
+      'Never commit real secrets in config.php, README, docs, example files, or any git-tracked path. Committed config and examples must use placeholders only (CHANGE_ME, YOUR_SECRET_HERE). Real secrets belong only in gitignored config.local.php or .env. README must never contain live passwords — placeholders and “set after deploy” only. After any secret exposure: rotate DB password, JWT secret, payment keys, AI keys, and admin password immediately. Complements Rule 24.\n\nMalayalam: config.php, README, docs, git-tracked ഫയലുകളിൽ യഥാർത്ഥ secrets commit ചെയ്യരുത്. Placeholders മാത്രം; യഥാർത്ഥ secrets gitignored config.local.php അല്ലെങ്കിൽ .env-ൽ മാത്രം. README-യിൽ live password വേണ്ട. Leak ആയാൽ DB, JWT, payment, AI, admin password ഉടൻ rotate ചെയ്യുക. Rule 24-ന് കൂടി.',
+  },
+  {
+    key: 'dev_rule_95',
+    number: 95,
+    titleEn: 'Production Config Prefers Local/Env Over Templates',
+    description:
+      'Production must load config.local.php or environment variables first; committed template config is for structure/defaults only and must never win over local/env for secrets. Deploy checklist: confirm production is not running on CHANGE_ME JWT, empty webhook secret, or placeholder DB credentials. CORS in production must not rely on localhost-only origins for auth cookies when those origins are not needed. Refuse to boot or fail closed when critical secrets are still placeholders.\n\nMalayalam: Production-ൽ config.local.php / env ആദ്യം ലോഡ് ചെയ്യണം; committed template secrets-ന് മുകളിൽ നിൽക്കരുത്. Deploy checklist: CHANGE_ME JWT, ശൂന്യ webhook secret, placeholder DB credentials ഇല്ലെന്ന് ഉറപ്പാക്കുക. Production CORS localhost-only ആയിരിക്കരുത് (ആവശ്യമില്ലെങ്കിൽ). Critical secrets placeholder ആണെങ്കിൽ boot റിജക്ട് / fail closed.',
+  },
 ];
 
 export const QA_STRESS_RULES: QaStressRule[] = [
@@ -775,7 +796,7 @@ export const QA_STRESS_RULES: QaStressRule[] = [
     key: 'qa_permission_boundary',
     title: 'Permission Boundary Test',
     description:
-      'Call every critical operation as an authorized user, an unauthorized user, a user with the wrong role and an expired session, including direct API calls. Reject if the backend allows the action; hiding it in the frontend is not sufficient.\n\nMalayalam: ഓരോ പ്രധാന ഓപ്പറേഷനും അനുമതിയുള്ള യൂസർ, അനുമതിയില്ലാത്ത യൂസർ, തെറ്റായ റോൾ, എക്സ്പയർ ആയ സെഷൻ എന്നിവ ഉപയോഗിച്ച് (നേരിട്ടുള്ള API കോൾ ഉൾപ്പെടെ) ടെസ്റ്റ് ചെയ്യുക. ഫ്രണ്ട്എൻഡിൽ മറയ്ക്കുന്നത് മതിയാവില്ല.',
+      'Call every critical operation as an authorized user, an unauthorized user, a user with the wrong role and an expired session, including direct API calls. Also call privileged webhooks and machine endpoints without a shared secret and expect 403 (or 503 if unconfigured). Reject if the backend allows the action; hiding it in the frontend is not sufficient. For tenant status mutations, use a disposable test tenant only (see QA Stress 48).\n\nMalayalam: ഓരോ പ്രധാന ഓപ്പറേഷനും അനുമതിയുള്ള യൂസർ, അനുമതിയില്ലാത്ത യൂസർ, തെറ്റായ റോൾ, എക്സ്പയർ ആയ സെഷൻ എന്നിവ ഉപയോഗിച്ച് (നേരിട്ടുള്ള API കോൾ ഉൾപ്പെടെ) ടെസ്റ്റ് ചെയ്യുക. Privileged webhook-കൾ secret ഇല്ലാതെ വിളിച്ച് 403/503 പ്രതീക്ഷിക്കുക. ഫ്രണ്ട്എൻഡിൽ മറയ്ക്കുന്നത് മതിയാവില്ല. Tenant status mutations-ന് disposable test tenant മാത്രം (QA Stress 48).',
   },
   {
     key: 'qa_pagination_integrity',
@@ -914,6 +935,12 @@ export const QA_STRESS_RULES: QaStressRule[] = [
     title: 'Hosted Checkout UPI App-List & Intent DoD',
     description:
       'Mandatory Definition of Done for any app that embeds hosted JS payment checkout in a WebView. Physical Android and iOS. Device has at least GPay + Paytm (or PhonePe) installed AND SIM-bound. Checkout inside the app must show the same UPI app tiles as mobile Chrome/Safari for installed+bound apps—not only “Any UPI”, one wallet, or “Pay by UPI ID / QR”. Tapping an icon opens that app; canceling returns to checkout without Play Store or a broken page. intent:// must never open Play Store inside the WebView. After UPI return, checkout / pay-return remains usable (no blind reload loss). iOS and Android both verified before release. Note: installed but not SIM-bound UPI apps will not appear (provider/PSP behavior); card-only / non-UPI bank apps will not appear. ₹1–2 sandbox or live test only if policy allows—no large real-money requirement. Reject emulator-only. Common failure screenshot signals: only Pay by UPI ID/QR; only Any UPI + one app; “Web Page not available” on upi://; Play Store opening inside WebView.\n\nMalayalam: Hosted checkout WebView DoD: physical Android+iOS; GPay+Paytm/PhonePe installed+SIM-bound; in-app UPI tiles = Chrome/Safari; tap opens app; cancel → checkout (Play Store/broken page ഇല്ല); intent:// Play Store WebView-യിൽ ഇല്ല; iOS+Android രണ്ടും. Emulator-only reject.',
+  },
+  {
+    key: 'qa_webhook_privileged_auth',
+    title: 'Webhook & Privileged Endpoint Auth Regression',
+    description:
+      'Mandatory DoD for incoming webhooks and other privileged machine endpoints that mutate tenant state. Curl or automated test: unauthenticated privileged POST → 403 (or 503 if secret unconfigured). Authenticated happy path with correct shared secret still works. Do not “test” status mutations (suspend/activate/billing) on real tenants — use a disposable test tenant only. Reject if any privileged webhook accepts POSTs without a secret.\n\nMalayalam: Tenant state മാറ്റുന്ന webhook/privileged endpoints-ന് DoD. Secret ഇല്ലാത്ത POST → 403 (secret configure ഇല്ലെങ്കിൽ 503). ശരിയായ secret-ോടെ happy path പാസ്. യഥാർത്ഥ tenant-ൽ suspend/activate “ടെസ്റ്റ്” ചെയ്യരുത് — disposable test tenant മാത്രം. Secret ഇല്ലാതെ POST സ്വീകരിച്ചാൽ reject.',
   },
 ];
 

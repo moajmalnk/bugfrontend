@@ -103,8 +103,8 @@ export const CODO_REAL_WORLD_EXAMPLES: Record<string, CodoRealWorldExample> = {
     ml: `പ്രൊഡക്ഷൻ കൻസോളില് മറന്ന console.log(user, token) കാണാം. മെർജിന് മുമ്പ് ഡീബഗ് ലോഗുകൾ നീക്കം ചെയ്യുക; താൽക്കാലിക ലോഗ് DEV-ല് മാത്രം.`,
   },
   dev_rule_24: {
-    en: `A Razorpay live key is hardcoded in a React file and ships to GitHub. Keep secrets in \`.env\`, gitignore them, and never commit keys.`,
-    ml: `Razorpay live key React ഫയലില് ഹാർഡ്‌കോഡ് ചെയ്ത് GitHub-ലേക്ക് പോകുന്നു. സീക്രട്ടുകൾ .env-ല് മാത്രം; gitignore ചെയ്യുക; കീ കമ്മിറ്റ് ചെയ്യരുത്.`,
+    en: `A Feezo-style deploy left DB password, JWT secret, Cashfree keys, and the super-admin password in committed \`config.php\` / README. Use placeholders in tracked files; real secrets only in gitignored \`config.local.php\` or \`.env\`; rotate after any leak.`,
+    ml: `Feezo-പോലെ DB password, JWT, Cashfree keys, super-admin password committed config.php/README-യിൽ ഉണ്ടായി. Tracked ഫയലുകളിൽ placeholders മാത്രം; യഥാർത്ഥ secrets gitignored config.local.php/.env-ൽ; leak ആയാൽ rotate ചെയ്യുക.`,
   },
   dev_rule_25: {
     en: `A retry helper uses magic numbers with no explanation; the next engineer “fixes” it and hammers the API. Add a short JSDoc/PHPDoc stating why the backoff exists.`,
@@ -231,12 +231,12 @@ export const CODO_REAL_WORLD_EXAMPLES: Record<string, CodoRealWorldExample> = {
     ml: `100 project members ലോഡ് ചെയ്യുമ്പോൾ 100 അധിക package ക്വറി. JOIN അല്ലെങ്കിൽ batch (WHERE id IN) ഉപയോഗിച്ച് പേജ് സൈസിനു അനുസരിച്ച് ക്വറി എണ്ണം നിയന്ത്രിക്കുക.`,
   },
   dev_rule_60: {
-    en: `Delete User is hidden for testers in the UI, but the DELETE API accepts any logged-in token. Enforce role + resource checks on every protected endpoint.`,
-    ml: `UI-യിൽ ടെസ്റ്റർക്ക് Delete മറച്ചിരിക്കുന്നു; DELETE API ഏത് ലോഗിൻ ടോക്കണും സ്വീകരിക്കുന്നു. ഓരോ സംരക്ഷിത എൻഡ്‌പോയിന്റിലും role + resource ചെക്ക് നിർബന്ധം.`,
+    en: `Delete User is hidden for testers in the UI, but the DELETE API accepts any logged-in token — and an open webhook Suspends schools with no secret. Enforce role + resource checks on every protected endpoint, including webhooks (Rule 93).`,
+    ml: `UI-യിൽ ടെസ്റ്റർക്ക് Delete മറച്ചിരിക്കുന്നു; DELETE API ഏത് ലോഗിൻ ടോക്കണും സ്വീകരിക്കുന്നു — secret ഇല്ലാത്ത webhook school Suspend ചെയ്യുന്നു. ഓരോ സംരക്ഷിത എൻഡ്‌പോയിന്റിലും (webhook ഉൾപ്പെടെ, Rule 93) role/resource/secret ചെക്ക് നിർബന്ധം.`,
   },
   dev_rule_61: {
-    en: `Staging \`.env\` still points at the production DB and live payment key. Separate credentials per environment; refuse to boot if non-prod targets prod data.`,
-    ml: `Staging .env ഇപ്പോഴും പ്രൊഡക്ഷൻ DB-യും live payment key-യും ചൂണ്ടുന്നു. ഓരോ എൻവയോൺമെന്റിനും വേറിട്ട ക്രെഡൻഷ്യൽ; non-prod prod ഡാറ്റ ലക്ഷ്യമാക്കിയാല് boot റിജക്ട് ചെയ്യുക.`,
+    en: `Staging \`.env\` still points at the production DB, and production boots with \`CHANGE_ME\` JWT from committed \`config.php\`. Separate credentials per environment; prefer local/env over templates; refuse placeholders in prod.`,
+    ml: `Staging .env പ്രൊഡക്ഷൻ DB ചൂണ്ടുന്നു; production committed config.php-ലെ CHANGE_ME JWT-യിൽ ഓടുന്നു. ഓരോ env-നും വേറിട്ട ക്രെഡൻഷ്യൽ; local/env മുൻഗണന; prod-ൽ placeholders റിജക്ട്.`,
   },
   dev_rule_62: {
     en: `A migration drops \`phone\` while the live app still reads it — production breaks. Prefer additive, re-runnable migrations; drop columns only after clients stop using them.`,
@@ -362,6 +362,18 @@ export const CODO_REAL_WORLD_EXAMPLES: Record<string, CodoRealWorldExample> = {
     en: `Team asked Cashfree to enable UPI Intent before the native bridge shipped; flag went live but icons stayed missing until window.Android existed—then waited ~30–40 minutes after re-enable.`,
     ml: `Bridge ഇല്ലാതെ Cashfree UPI Intent flag ചോദിച്ചു—flag വന്നിട്ടും icons ഇല്ല. window.Android വന്ന ശേഷം ~30–40 മിനിറ്റ് കാത്തിരുന്നു.`,
   },
+  dev_rule_93: {
+    en: `Feezo \`api/webhooks/incoming.php\` accepted unauthenticated POSTs — anyone could Suspend/Activate a school by name. Require a shared secret header, \`hash_equals\`, 403 before any DB write, and 503 if the secret is unconfigured.`,
+    ml: `Feezo api/webhooks/incoming.php secret ഇല്ലാതെ POST സ്വീകരിച്ചു — ആർക്കും school Suspend/Activate ചെയ്യാം. Shared secret header + hash_equals; DB write-ന് മുമ്പ് 403; secret configure ഇല്ലെങ്കിൽ 503.`,
+  },
+  dev_rule_94: {
+    en: `DB password, JWT secret, AI/Cashfree keys, and the super-admin password lived in git-tracked \`config.php\` and README. Use placeholders in committed files; real secrets only in gitignored local/env; rotate after exposure.`,
+    ml: `DB password, JWT, AI/Cashfree keys, super-admin password git-tracked config.php/README-യിൽ ഉണ്ടായി. Committed ഫയലുകളിൽ placeholders; യഥാർത്ഥ secrets gitignored local/env; exposure-നു് ശേഷം rotate.`,
+  },
+  dev_rule_95: {
+    en: `Production still ran on committed \`CHANGE_ME\` JWT because \`config.php\` overwrote \`config.local.php\`. Load local/env after the template so secrets win; refuse placeholders at deploy.`,
+    ml: `config.php config.local.php overwrite ചെയ്തതുകൊണ്ട് production CHANGE_ME JWT-യിൽ ഓടി. Template-നു് ശേഷം local/env ലോഡ് ചെയ്ത് secrets ജയിക്കണം; deploy-ൽ placeholders റിജക്ട്.`,
+  },
   qa_accessibility: {
     en: `Leave form can only be submitted with a mouse; errors are colour-only. Complete core flows with keyboard only; require visible focus and text errors.`,
     ml: `Leave ഫോം മൗസ് കൊണ്ട് മാത്രം സബ്മിറ്റ്; എററുകൾ നിറം മാത്രം. കീബോർഡ് മാത്രം കൊണ്ട് കോർ ഫ്ലോ പൂർത്തിയാക്കുക; visible focus + ടെക്സ്ട് എറർ നിർബന്ധം.`,
@@ -475,8 +487,8 @@ export const CODO_REAL_WORLD_EXAMPLES: Record<string, CodoRealWorldExample> = {
     ml: `Refactor-നു് ശേഷം ഡാഷ്ബോർഡ് API കോളുകൾ 4-ല് നിന്ന് 40 ആയി. മുൻ റിലീസുമായി request count, payload size, render time, DB time താരതമ്യം ചെയ്യുക.`,
   },
   qa_permission_boundary: {
-    en: `Delete is hidden for testers, so QA marks permissions passed — but Postman DELETE still works. Call APIs as unauthorized/wrong role/expired; backend must 401/403.`,
-    ml: `ടെസ്റ്റർക്ക് Delete മറച്ചതുകൊണ്ട് permissions പാസ് ആക്കി — Postman DELETE ഇപ്പോഴും പ്രവർത്തിക്കുന്നു. Unauthorized/wrong role/expired ആയി API കോൾ ചെയ്യുക; backend 401/403 തരണം.`,
+    en: `Delete is hidden for testers, so QA marks permissions passed — but Postman DELETE still works, and the school webhook accepts Suspend with no secret. Call APIs as unauthorized/wrong role/expired and curl webhooks without secret; backend must 401/403.`,
+    ml: `ടെസ്റ്റർക്ക് Delete മറച്ചതുകൊണ്ട് permissions പാസ് ആക്കി — Postman DELETE ഇപ്പോഴും പ്രവർത്തിക്കുന്നു; webhook secret ഇല്ലാതെ Suspend സ്വീകരിക്കുന്നു. Unauthorized/wrong role/expired API + secret ഇല്ലാത്ത webhook curl; backend 401/403 തരണം.`,
   },
   qa_production_build_env: {
     en: `Release approved from \`npm run dev\` against staging. Test the production build and confirm prod API, DB, storage, and keys.`,
@@ -549,6 +561,10 @@ export const CODO_REAL_WORLD_EXAMPLES: Record<string, CodoRealWorldExample> = {
   qa_webview_upi_js_checkout: {
     en: `QA signed off because “Any UPI” worked; Chrome on the same phone showed GPay + PhonePe + Paytm. Reject until in-app tiles match browser for installed+SIM-bound apps on both OS—and intent:// never opens Play Store in WebView.`,
     ml: `“Any UPI” മാത്രം പാസ്; അതേ ഫോണിൽ Chrome GPay+PhonePe+Paytm കാണിക്കുന്നു. Installed+SIM-bound apps-ന് in-app tiles = browser (രണ്ട് OS); intent:// Play Store WebView-യിൽ ഇല്ലെങ്കിൽ മാത്രം പാസ്.`,
+  },
+  qa_webhook_privileged_auth: {
+    en: `QA never curl-tested the school webhook; a Suspend “test” hit a real tenant. Curl without secret must 403; happy path only on a disposable test tenant.`,
+    ml: `School webhook curl ടെസ്റ്റ് ചെയ്തില്ല; Suspend “ടെസ്റ്റ്” യഥാർത്ഥ tenant-നെ തട്ടി. Secret ഇല്ലാതെ curl → 403; happy path disposable test tenant-ൽ മാത്രം.`,
   },
 };
 
