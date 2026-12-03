@@ -87,6 +87,12 @@ function appendReportFields(formData: FormData, input: WebPerformanceReportInput
   }
 }
 
+/** Why: MySQL DATE may arrive as `YYYY-MM-DD 00:00:00`; match picker `YYYY-MM-DD`. */
+export function normalizeAuditDate(value: string | null | undefined): string {
+  if (!value) return "";
+  return value.trim().slice(0, 10);
+}
+
 export function webPerformanceScreenshotUrl(
   path: string | null | undefined,
   fileName?: string | null

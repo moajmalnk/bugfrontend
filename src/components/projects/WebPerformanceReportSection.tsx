@@ -30,6 +30,7 @@ import { isSuperAdminUser } from "@/lib/roleBadge";
 import { cn } from "@/lib/utils";
 import type { User } from "@/types";
 import {
+  normalizeAuditDate,
   webPerformanceReportService,
   webPerformanceScreenshotUrl,
   type WebPerformanceOutcome,
@@ -152,7 +153,10 @@ export function WebPerformanceReportSection({
     viewerIsSuperAdmin || isSuperAdminUser(currentUser ?? undefined);
 
   const existingForDate = useMemo(
-    () => reports.find((r) => r.audit_date === selectedAuditDate) ?? null,
+    () =>
+      reports.find(
+        (r) => normalizeAuditDate(r.audit_date) === selectedAuditDate
+      ) ?? null,
     [reports, selectedAuditDate]
   );
 
@@ -594,13 +598,17 @@ export function WebPerformanceReportSection({
                   type="button"
                   className={cn(
                     "w-full text-left rounded-xl border px-3 py-2 text-xs transition-colors",
-                    r.audit_date === selectedAuditDate
+                    normalizeAuditDate(r.audit_date) === selectedAuditDate
                       ? "border-emerald-400/60 bg-emerald-50/40 dark:bg-emerald-950/20"
                       : "border-border/60 hover:bg-muted/40"
                   )}
-                  onClick={() => setSelectedAuditDate(r.audit_date)}
+                  onClick={() =>
+                    setSelectedAuditDate(normalizeAuditDate(r.audit_date))
+                  }
                 >
-                  <span className="font-semibold tabular-nums">{r.audit_date}</span>
+                  <span className="font-semibold tabular-nums">
+                    {normalizeAuditDate(r.audit_date)}
+                  </span>
                   <span className="text-muted-foreground mx-2">·</span>
                   <span>
                     {r.outcome === "completed"
