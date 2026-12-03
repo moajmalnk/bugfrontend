@@ -39,9 +39,11 @@ export type BottomSheetTabsProps = {
   underlayClassName?: string;
   /**
    * Bottom-sheet body layout on tablet/mobile.
-   * `grid` = compact 2-column chips (status filters); `list` = large row cards.
+   * `grid` = compact 2-column chips; `list` = compact single-column rows.
    */
   sheetLayout?: "list" | "grid";
+  /** Dim and slide sheet only over main content — not the left sidebar (lg+). */
+  respectSidebar?: boolean;
   className?: string;
 };
 
@@ -53,13 +55,14 @@ export function BottomSheetTabs({
   items,
   value,
   onValueChange,
-  title = "Select Section",
-  description = "Choose a section to navigate",
+  title = "Sections",
+  description = "Choose a section",
   desktopBreakpoint = "xl",
   desktopGridClassName,
   underlayClassName = "from-gray-50/50 to-blue-50/50 dark:from-gray-800/50 dark:to-blue-900/50",
   sheetLayout = "list",
   singleDesktopRow = false,
+  respectSidebar = true,
   className,
 }: BottomSheetTabsProps) {
   const [open, setOpen] = useState(false);
@@ -121,7 +124,7 @@ export function BottomSheetTabs({
           <Button
             type="button"
             variant="outline"
-            className="h-12 w-full justify-between rounded-2xl border-gray-200/70 bg-white/70 dark:border-gray-700/70 dark:bg-gray-800/70"
+            className="h-11 w-full justify-between rounded-xl border-gray-200/70 bg-white/70 dark:border-gray-700/70 dark:bg-gray-800/70"
             onClick={() => setOpen(true)}
           >
             <span className="flex min-w-0 items-center gap-2 text-sm font-semibold">
@@ -188,23 +191,26 @@ export function BottomSheetTabs({
         </TabsList>
       </div>
 
-      <Drawer open={open} onOpenChange={setOpen}>
+      <Drawer
+        open={open}
+        onOpenChange={setOpen}
+        shouldScaleBackground={!respectSidebar}
+      >
         <DrawerContent
-          className={cn(
-            "rounded-t-3xl border-gray-200/70 bg-white/95 backdrop-blur-sm dark:border-gray-800/70 dark:bg-gray-900/95",
-            mobileOnly
-          )}
+          respectSidebar={respectSidebar}
+          overlayClassName="bg-black/50"
+          className="rounded-t-2xl border-gray-200/70 bg-background dark:border-gray-800/70"
         >
-          <DrawerHeader className="pb-2 text-left">
-            <DrawerTitle className="text-2xl font-bold text-gray-900 dark:text-white">
-              {title}
-            </DrawerTitle>
-            <DrawerDescription>{description}</DrawerDescription>
+          <DrawerHeader className="pb-1 pt-2 text-left">
+            <DrawerTitle className="text-lg font-semibold">{title}</DrawerTitle>
+            {description ? (
+              <DrawerDescription className="text-sm">{description}</DrawerDescription>
+            ) : null}
           </DrawerHeader>
 
           {sheetLayout === "grid" ? (
-            <div className="max-h-[65vh] overflow-y-auto px-4 pb-6">
-              <div className="grid grid-cols-12 gap-3 rounded-2xl border border-border/50 bg-muted/20 p-3 dark:bg-muted/10">
+            <div className="max-h-[50vh] overflow-y-auto px-4 pb-6">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {items.map((tab) => {
                   const isActive = value === tab.value;
                   const Icon = tab.icon;
@@ -214,38 +220,23 @@ export function BottomSheetTabs({
                       type="button"
                       onClick={() => select(tab.value)}
                       className={cn(
-                        "col-span-6 flex min-w-0 items-center gap-2 rounded-xl px-3 py-3 text-left transition-colors",
+                        "flex min-w-0 flex-col items-start gap-1 rounded-xl border px-3 py-2.5 text-left transition-colors",
                         isActive
-                          ? "bg-background shadow-sm ring-1 ring-border dark:bg-gray-800/90"
-                          : "hover:bg-background/60 dark:hover:bg-gray-800/40"
+                          ? "border-border bg-muted shadow-sm"
+                          : "border-transparent bg-muted/30 hover:bg-muted/60"
                       )}
                     >
-                      {Icon ? (
-                        <Icon
-                          className={cn(
-                            "h-4 w-4 shrink-0",
-                            isActive
-                              ? "text-foreground"
-                              : "text-muted-foreground"
-                          )}
-                        />
-                      ) : null}
-                      <span
-                        className={cn(
-                          "min-w-0 flex-1 truncate text-sm font-semibold",
-                          isActive
-                            ? "text-foreground"
-                            : "text-muted-foreground"
-                        )}
-                      >
-                        {tab.shortLabel || tab.label}
+                      <span className="flex w-full items-center gap-2">
+                        {Icon ? (
+                          <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                        ) : null}
+                        <span className="truncate text-sm font-medium">{tab.shortLabel || tab.label}</span>
                       </span>
                       {tab.count != null ? (
                         <span
                           className={cn(
-                            "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums",
-                            tab.countClassName ??
-                              "bg-muted text-muted-foreground"
+                            "rounded-full px-2 py-0.5 text-[11px] font-bold tabular-nums",
+                            tab.countClassName ?? "bg-background text-muted-foreground"
                           )}
                         >
                           {tab.count}
@@ -257,7 +248,7 @@ export function BottomSheetTabs({
               </div>
             </div>
           ) : (
-            <div className="max-h-[65vh] space-y-3 overflow-y-auto px-4 pb-6 hide-scrollbar">
+            <div className="max-h-[50vh] space-y-1 overflow-y-auto px-3 pb-6">
               {items.map((tab) => {
                 const isActive = value === tab.value;
                 const Icon = tab.icon;
@@ -267,45 +258,40 @@ export function BottomSheetTabs({
                     type="button"
                     onClick={() => select(tab.value)}
                     className={cn(
-                      "flex min-h-20 w-full items-center justify-between rounded-3xl px-4 py-4 transition-colors",
+                      "flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors",
                       isActive
-                        ? "bg-gradient-to-r from-orange-500 to-red-600 text-white"
-                        : "bg-gray-100/80 text-gray-900 dark:bg-gray-800/80 dark:text-gray-100"
+                        ? "bg-muted ring-1 ring-border"
+                        : "hover:bg-muted/50"
                     )}
                   >
-                    <span className="flex min-w-0 items-center gap-3">
-                      <span
+                    {Icon ? (
+                      <Icon
                         className={cn(
-                          "inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full",
-                          isActive
-                            ? "bg-white/20 text-white"
-                            : "bg-gray-200 text-gray-700 dark:bg-gray-700 dark:text-gray-200"
+                          "h-4 w-4 shrink-0",
+                          isActive ? "text-foreground" : "text-muted-foreground"
                         )}
-                      >
-                        {Icon ? <Icon className="h-5 w-5" /> : null}
-                      </span>
-                      <span className="truncate text-lg font-semibold">
-                        {tab.label}
-                      </span>
-                    </span>
+                      />
+                    ) : null}
                     <span
                       className={cn(
-                        "inline-flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2",
-                        isActive
-                          ? "bg-gray-950 text-white"
-                          : "bg-gray-200 dark:bg-gray-700"
+                        "min-w-0 flex-1 truncate text-sm font-medium",
+                        isActive ? "text-foreground" : "text-muted-foreground"
                       )}
                     >
-                      {isActive ? (
-                        <Check className="h-5 w-5" />
-                      ) : tab.count != null ? (
-                        <span className="text-sm font-bold tabular-nums">
-                          {tab.count}
-                        </span>
-                      ) : (
-                        <ChevronDown className="h-4 w-4 -rotate-90 opacity-80" />
-                      )}
+                      {tab.label}
                     </span>
+                    {isActive ? (
+                      <Check className="h-4 w-4 shrink-0 text-foreground" />
+                    ) : tab.count != null ? (
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-full px-2 py-0.5 text-xs font-bold tabular-nums",
+                          tab.countClassName ?? "bg-muted text-muted-foreground"
+                        )}
+                      >
+                        {tab.count}
+                      </span>
+                    ) : null}
                   </button>
                 );
               })}

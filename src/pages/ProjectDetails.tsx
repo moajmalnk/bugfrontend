@@ -5142,10 +5142,12 @@ const ProjectDetails = () => {
                 return p as any;
               });
             }}
-            title="Select Section"
-            description="Navigate to different project areas"
+            title="Sections"
+            description="Choose a project area"
+            sheetLayout="grid"
             desktopBreakpoint="2xl"
             singleDesktopRow={projectTabs.length > 5}
+            respectSidebar
             className="mb-0"
           />
         </div>

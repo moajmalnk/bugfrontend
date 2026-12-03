@@ -179,8 +179,14 @@ export function WebPerformanceReportSection({
       setReports(data.reports);
       setViewerIsSuperAdmin(data.viewer_is_super_admin);
       setEditWindowHours(data.edit_window_hours);
-      setSchemaReady(data.schema_ready !== false);
-      setSetupHint(data.setup_hint ?? null);
+      const ready = data.schema_ready === true;
+      setSchemaReady(ready);
+      setSetupHint(
+        ready
+          ? (data.setup_hint ?? null)
+          : data.setup_hint ??
+              "Run migration 147 on the API database, or deploy the latest backend if the table already exists (#1050 in phpMyAdmin)."
+      );
     } catch (err) {
       const description =
         err instanceof Error ? err.message : "Try again after the backend is updated.";

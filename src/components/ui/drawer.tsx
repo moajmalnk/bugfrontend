@@ -49,16 +49,28 @@ const DrawerOverlay = React.forwardRef<
 ))
 DrawerOverlay.displayName = DrawerPrimitive.Overlay.displayName
 
+type DrawerContentProps = React.ComponentPropsWithoutRef<typeof DrawerPrimitive.Content> & {
+  /** Why: App sidebar stays visible — overlay/sheet only cover the main pane (lg+). */
+  respectSidebar?: boolean;
+  overlayClassName?: string;
+};
+
 const DrawerContent = React.forwardRef<
   React.ElementRef<typeof DrawerPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DrawerPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  DrawerContentProps
+>(({ className, children, respectSidebar, overlayClassName, ...props }, ref) => (
   <DrawerPortal>
-    <DrawerOverlay />
+    <DrawerOverlay
+      className={cn(
+        respectSidebar && "lg:left-64 xl:left-72",
+        overlayClassName
+      )}
+    />
     <DrawerPrimitive.Content
       ref={ref}
       className={cn(
         "fixed inset-x-0 bottom-0 z-50 mt-24 flex h-auto flex-col rounded-t-[10px] border bg-background",
+        respectSidebar && "lg:left-64 xl:left-72",
         className
       )}
       {...props}
