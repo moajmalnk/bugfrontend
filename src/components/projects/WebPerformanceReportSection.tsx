@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import {
   AlertCircle,
-  Calendar,
   ImagePlus,
   Loader2,
   Lock,
@@ -12,6 +11,7 @@ import {
   Monitor,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { DatePicker } from "@/components/ui/DatePicker";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -322,20 +322,18 @@ export function WebPerformanceReportSection({
 
       <div className="grid grid-cols-12 gap-4">
         <div className="col-span-12 sm:col-span-6">
-          <Label htmlFor="audit-date" className="text-xs text-muted-foreground">
+          <Label className="text-xs text-muted-foreground">
             Audit date (Incognito run)
           </Label>
-          <div className="relative mt-1">
-            <Calendar className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              id="audit-date"
-              type="date"
-              value={selectedAuditDate}
-              disabled={Boolean(existingForDate)}
-              onChange={(e) => setSelectedAuditDate(e.target.value)}
-              className="rounded-xl pl-9"
-            />
-          </div>
+          <DatePicker
+            value={selectedAuditDate}
+            onChange={setSelectedAuditDate}
+            disabled={Boolean(existingForDate)}
+            disableFuture
+            placeholder="Pick audit date"
+            displayFormat="dd MMM yyyy"
+            className="mt-1 h-10 rounded-xl"
+          />
           <Button
             type="button"
             variant="outline"

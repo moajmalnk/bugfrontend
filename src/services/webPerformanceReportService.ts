@@ -97,10 +97,11 @@ export const webPerformanceReportService = {
   async list(projectId: string): Promise<WebPerformanceReportListResponse> {
     const res = await apiClient.get<{
       success: boolean;
+      message?: string;
       data: WebPerformanceReportListResponse;
     }>(`/projects/web_performance_report.php?project_id=${encodeURIComponent(projectId)}`);
     if (!res.data.success || !res.data.data) {
-      throw new Error('Failed to load performance reports');
+      throw new Error(res.data.message || 'Failed to load performance reports');
     }
     return res.data.data;
   },
@@ -108,13 +109,13 @@ export const webPerformanceReportService = {
   async create(input: WebPerformanceReportInput): Promise<WebPerformanceReport> {
     const formData = new FormData();
     appendReportFields(formData, input);
-    const res = await apiClient.post<{ success: boolean; data: WebPerformanceReport }>(
+    const res = await apiClient.post<{ success: boolean; message?: string; data: WebPerformanceReport }>(
       '/projects/web_performance_report.php',
       formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } }
+      { timeout: 120_000 }
     );
     if (!res.data.success || !res.data.data) {
-      throw new Error('Failed to save performance report');
+      throw new Error(res.data.message || 'Failed to save performance report');
     }
     return res.data.data;
   },
@@ -123,13 +124,13 @@ export const webPerformanceReportService = {
     const formData = new FormData();
     formData.append('id', input.id);
     appendReportFields(formData, input);
-    const res = await apiClient.post<{ success: boolean; data: WebPerformanceReport }>(
+    const res = await apiClient.post<{ success: boolean; message?: string; data: WebPerformanceReport }>(
       '/projects/web_performance_report.php',
       formData,
-      { headers: { 'Content-Type': 'multipart/form-data' } }
+      { timeout: 120_000 }
     );
     if (!res.data.success || !res.data.data) {
-      throw new Error('Failed to update performance report');
+      throw new Error(res.data.message || 'Failed to update performance report');
     }
     return res.data.data;
   },
