@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ClipboardEvent,
+  type DragEvent,
+} from "react";
 import { format } from "date-fns";
 import {
   AlertCircle,
@@ -578,6 +587,40 @@ export function WebPerformanceReportSection({
   );
 }
 
+const LIGHTHOUSE_IMAGE_ACCEPT =
+  "image/jpeg,image/png,image/webp,image/gif" as const;
+
+const LIGHTHOUSE_IMAGE_TYPES = new Set<string>([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+]);
+
+function firstLighthouseImage(files: FileList | File[]): File | null {
+  for (const f of Array.from(files)) {
+    if (LIGHTHOUSE_IMAGE_TYPES.has(f.type)) return f;
+  }
+  return null;
+}
+
+function imageFromClipboard(
+  data: DataTransfer | ClipboardEvent["clipboardData"] | null
+): File | null {
+  if (!data) return null;
+  const fromFiles = firstLighthouseImage(data.files);
+  if (fromFiles) return fromFiles;
+  const items = data.items;
+  if (!items) return null;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    if (!item.type.startsWith("image/")) continue;
+    const file = item.getAsFile();
+    if (file && LIGHTHOUSE_IMAGE_TYPES.has(file.type)) return file;
+  }
+  return null;
+}
+
 function ScreenshotField({
   label,
   existingUrl,
@@ -591,19 +634,151 @@ function ScreenshotField({
   disabled?: boolean;
   onFile: (f: File | null) => void;
 }) {
-  const preview = file ? URL.createObjectURL(file) : existingUrl;
+  const inputId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const dragDepth = useRef(0);
+
+  const localPreview = useMemo(
+    () => (file ? URL.createObjectURL(file) : null),
+    [file]
+  );
+  useEffect(() => {
+    return () => {
+      if (localPreview) URL.revokeObjectURL(localPreview);
+    };
+  }, [localPreview]);
+
+  const preview = localPreview ?? existingUrl;
+
+  const applyImage = useCallback(
+    (next: File | null) => {
+      if (disabled || !next) return;
+      if (!LIGHTHOUSE_IMAGE_TYPES.has(next.type)) {
+        toast({
+          title: "Images only",
+          description: "Use PNG, JPG, WebP, or GIF.",
+          variant: "destructive",
+        });
+        return;
+      }
+      onFile(next);
+    },
+    [disabled, onFile]
+  );
+
+  const resetDrag = useCallback(() => {
+    dragDepth.current = 0;
+    setIsDragging(false);
+  }, []);
+
+  const handlePaste = (e: ClipboardEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    const pasted = imageFromClipboard(e.clipboardData);
+    if (!pasted) return;
+    e.preventDefault();
+    applyImage(pasted);
+  };
+
+  const handleDragEnter = (e: DragEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepth.current += 1;
+    setIsDragging(true);
+  };
+
+  const handleDragLeave = (e: DragEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    dragDepth.current = Math.max(0, dragDepth.current - 1);
+    if (dragDepth.current === 0) setIsDragging(false);
+  };
+
+  const handleDragOver = (e: DragEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.dataTransfer.dropEffect = "copy";
+  };
+
+  const handleDrop = (e: DragEvent<HTMLDivElement>) => {
+    if (disabled) return;
+    e.preventDefault();
+    e.stopPropagation();
+    resetDrag();
+    const dropped = imageFromClipboard(e.dataTransfer);
+    if (!dropped) {
+      toast({
+        title: "Images only",
+        description: "Drop a PNG, JPG, WebP, or GIF screenshot.",
+        variant: "destructive",
+      });
+      return;
+    }
+    applyImage(dropped);
+  };
+
+  const openPicker = () => {
+    if (!disabled) inputRef.current?.click();
+  };
+
   return (
     <div className="col-span-12 sm:col-span-6 space-y-2 min-w-0">
       <Label className="text-xs text-muted-foreground">{label}</Label>
-      {preview && (
-        <img
-          src={preview}
-          alt=""
-          className="rounded-xl border border-border/70 max-h-32 w-full object-contain bg-muted/30"
-          loading="lazy"
-          decoding="async"
-        />
-      )}
+      <div
+        role="button"
+        tabIndex={disabled ? -1 : 0}
+        aria-label={`${label} — drop image, paste, or browse`}
+        aria-disabled={disabled}
+        onPaste={handlePaste}
+        onDragEnter={handleDragEnter}
+        onDragLeave={handleDragLeave}
+        onDragOver={handleDragOver}
+        onDrop={handleDrop}
+        onClick={(e) => {
+          if (disabled) return;
+          if ((e.target as HTMLElement).closest("button")) return;
+          openPicker();
+        }}
+        onKeyDown={(e) => {
+          if (disabled) return;
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            openPicker();
+          }
+        }}
+        className={cn(
+          "rounded-xl border-2 border-dashed p-2 outline-none transition-colors",
+          "border-border/70 bg-muted/15",
+          "hover:border-blue-400/70 hover:bg-blue-50/30 dark:hover:bg-blue-950/15",
+          "focus-visible:ring-2 focus-visible:ring-blue-500/50 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+          isDragging &&
+            "border-blue-500 bg-blue-50/50 dark:border-blue-400 dark:bg-blue-950/25",
+          disabled && "pointer-events-none opacity-50 cursor-not-allowed"
+        )}
+      >
+        {preview ? (
+          <img
+            src={preview}
+            alt=""
+            className="rounded-xl border border-border/60 max-h-32 w-full object-contain bg-muted/30"
+            loading="lazy"
+            decoding="async"
+          />
+        ) : (
+          <div className="flex flex-col items-center justify-center gap-2 py-6 text-muted-foreground">
+            <ImagePlus className="h-8 w-8 opacity-70" aria-hidden />
+            <span className="text-xs font-medium">
+              {isDragging ? "Drop screenshot here" : "Drop, paste, or click to upload"}
+            </span>
+          </div>
+        )}
+        <p className="mt-2 text-center text-[10px] text-muted-foreground">
+          Drag & drop · click zone · paste (⌘V / Ctrl+V)
+        </p>
+      </div>
       <div className="flex flex-wrap gap-2">
         <Button
           type="button"
@@ -611,20 +786,21 @@ function ScreenshotField({
           size="sm"
           className="rounded-xl"
           disabled={disabled}
-          onClick={() => document.getElementById(`file-${label}`)?.click()}
+          onClick={openPicker}
         >
           <ImagePlus className="mr-2 h-4 w-4" />
           {file || existingUrl ? "Replace" : "Upload"}
         </Button>
         <input
-          id={`file-${label}`}
+          id={inputId}
+          ref={inputRef}
           type="file"
-          accept="image/jpeg,image/png,image/webp,image/gif"
+          accept={LIGHTHOUSE_IMAGE_ACCEPT}
           className="sr-only"
           disabled={disabled}
           onChange={(e) => {
             const f = e.target.files?.[0] ?? null;
-            onFile(f);
+            if (f) applyImage(f);
             e.target.value = "";
           }}
         />
