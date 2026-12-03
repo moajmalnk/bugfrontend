@@ -30,6 +30,24 @@ function formatCalendarLabel(ymd: string): string {
   });
 }
 
+/** Why: Mirror server quiet hours — check-in blocked 12:00 AM–5:59:59 Asia/Kolkata. */
+export function isCheckInQuietHoursIst(now: Date = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(now);
+  const rawHour = Number(parts.find((p) => p.type === 'hour')?.value ?? '99');
+  // Some engines report midnight as 24
+  const hour = rawHour === 24 ? 0 : rawHour;
+  return Number.isFinite(hour) && hour >= 0 && hour < 6;
+}
+
+export const CHECKIN_QUIET_HOURS_MESSAGE =
+  'Check-in is not allowed between 12:00 AM and 6:00 AM IST. Please try again after 6:00 AM.';
+
 export function buildDeviceClockSkewMessage(clientToday: string, serverToday: string): string {
   const clientLabel = formatCalendarLabel(clientToday);
   const serverLabel = formatCalendarLabel(serverToday);

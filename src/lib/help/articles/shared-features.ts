@@ -320,7 +320,7 @@ export const sharedFeatureArticles: HelpArticle[] = [
     categoryId: "getting-started",
     title: "Cursor Tips — Engineering Craft",
     description:
-      "Bilingual playbook for using Cursor (modes, commands, skills, workflow, review) alongside Common CODO.",
+      "Bilingual playbook for using Cursor (modes, commands, skills, workflow, review) alongside BugRicer Rules.",
     roles: ["all"],
     keywords: [
       "cursor",
@@ -341,11 +341,11 @@ export const sharedFeatureArticles: HelpArticle[] = [
         blocks: [
           {
             type: "paragraph",
-            text: "Cursor Tips is BugRicer’s internal knowledge base for how the team uses Cursor. Common CODO remains production law (how we ship code). Cursor Tips is operating craft (how we use Cursor to ship that code).",
+            text: "Cursor Tips is BugRicer’s internal knowledge base for how the team uses Cursor. BugRicer Rules remain production law (how we ship code). Cursor Tips is operating craft (how we use Cursor to ship that code).",
           },
           {
             type: "paragraph",
-            text: "English is the canonical instruction. Malayalam is a full parallel explanation. Tips never override Common CODO requirements such as hard state reset, confirmation modals, or permission checks.",
+            text: "English is the canonical instruction. Malayalam is a full parallel explanation. Tips never override BugRicer Rules requirements such as hard state reset, confirmation modals, or permission checks.",
           },
         ],
       },
@@ -374,7 +374,7 @@ export const sharedFeatureArticles: HelpArticle[] = [
             steps: [
               {
                 title: "Open Cursor Tips",
-                body: "Use the sidebar item under CODO Rules, or search “Cursor Tips” with ⌘K.",
+                body: "Use the sidebar item under BugRicer Rules, or search “Cursor Tips” with ⌘K.",
               },
               {
                 title: "Filter and copy",

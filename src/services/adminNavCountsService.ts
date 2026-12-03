@@ -37,7 +37,12 @@ import {
 export type { AdminNavCounts } from '@/types/adminNavCounts';
 export { EMPTY_ADMIN_NAV_COUNTS } from '@/types/adminNavCounts';
 
+/** Why: Counts are user/role-scoped — never reuse another account's badges after switch. */
 export const ADMIN_NAV_COUNTS_QUERY_KEY = ['admin-nav-counts'] as const;
+
+export function adminNavCountsQueryKey(userId?: string | null) {
+  return [...ADMIN_NAV_COUNTS_QUERY_KEY, userId ? String(userId) : 'anonymous'] as const;
+}
 
 export { notifyAdminNavCountsChanged, subscribeAdminNavCountsChanged } from '@/lib/navCountsEvents';
 

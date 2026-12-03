@@ -4,6 +4,7 @@ import {
   CalendarClock,
   Check,
   ChevronRight,
+  AlertTriangle,
   Filter,
   Home,
   Loader2,
@@ -12,6 +13,7 @@ import {
   Shield,
   Trash2,
   UserRound,
+  Users,
   X,
 } from 'lucide-react';
 import {
@@ -26,6 +28,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import { DashboardPeriodFilter } from '@/components/dashboard/DashboardPeriodFilter';
 import { DatePicker } from '@/components/ui/DatePicker';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,10 +41,24 @@ import {
 } from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
+import { Tabs } from '@/components/ui/tabs';
 import { toast } from '@/components/ui/use-toast';
+import {
+  LIST_TABS_CONTENT,
+  ListPageTabTrigger,
+  ListPageTabsShell,
+} from '@/components/layout/list-page';
 import { useAuth } from '@/context/AuthContext';
-import { cn, getEffectiveRole, hasPermissionOrAdmin, isWorkforceUser } from '@/lib/utils';
-import { isWorkforceRosterRole, WORKFORCE_ROLE_FILTER_OPTIONS } from '@/lib/roleBadge';
+import {
+  resolveWorkPeriod,
+  type WorkPeriodPreset,
+} from '@/lib/dashboardPeriod';
+import {
+  cn,
+  getEffectiveRole,
+  hasPermissionOrAdmin,
+  isAttendanceRosterUser,
+} from '@/lib/utils';
 import { usePermissions } from '@/hooks/usePermissions';
 import {
   listAllAttendanceExceptions,
@@ -58,7 +75,8 @@ import { notifyAdminNavCountsChanged } from '@/services/adminNavCountsService';
 import { userService } from '@/services/userService';
 import type { User } from '@/types';
 import {
-  compareUsersByActivityThenHours,
+  ATTENDANCE_PEOPLE_ROLE_FILTER_OPTIONS,
+  compareAttendancePeople,
   formatDay,
   formatDayShort,
   formatHoursShort,
@@ -84,6 +102,8 @@ export default function AdminAttendanceExceptions() {
   const [saving, setSaving] = useState(false);
   const [query, setQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
+  /** Why: Active / Deactivated tabs — default Active so deactivated staff stay out of the way. */
+  const [accountFilter, setAccountFilter] = useState<'active' | 'deactivated'>('active');
   const [activityFilter, setActivityFilter] = useState('all');
   const [pendingWfh, setPendingWfh] = useState<WfhRequest[]>([]);
   const [wfhReview, setWfhReview] = useState<{
@@ -98,11 +118,20 @@ export default function AdminAttendanceExceptions() {
   const [forgiveLate, setForgiveLate] = useState(false);
   const [adminNote, setAdminNote] = useState('');
 
+  /** Why: Same Ops Dashboard period presets — KPIs + people stats follow this range. */
+  const [periodPreset, setPeriodPreset] = useState<WorkPeriodPreset>('month');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const period = useMemo(
+    () => resolveWorkPeriod(periodPreset, customFrom, customTo),
+    [periodPreset, customFrom, customTo]
+  );
+
   const loadOverview = useCallback(async () => {
     setLoading(true);
     try {
       const [payload, userList, wfhPayload] = await Promise.all([
-        listAllAttendanceExceptions(),
+        listAllAttendanceExceptions({ from: period.from, to: period.to }),
         userService.getUsers().catch(() => [] as User[]),
         listPendingWfhRequests().catch(() => ({
           pending: [] as WfhRequest[],
@@ -112,9 +141,10 @@ export default function AdminAttendanceExceptions() {
       ]);
       setData(payload);
       setPendingWfh(Array.isArray(wfhPayload.pending) ? wfhPayload.pending : []);
+      // Why: Developers + CODO testers + Creators only; include deactivated (sorted later).
       const staff = (userList || [])
-        .filter((u) => isWorkforceRosterRole(u.role) && isWorkforceUser(u) && isAccountActive(u))
-        .sort(compareUsersByActivityThenHours);
+        .filter((u) => isAttendanceRosterUser(u))
+        .sort(compareAttendancePeople);
       setUsers(staff);
       setGrantUserId((prev) => {
         if (prev && staff.some((u) => String(u.id) === prev)) return prev;
@@ -131,11 +161,21 @@ export default function AdminAttendanceExceptions() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [period.from, period.to]);
 
   useEffect(() => {
     void loadOverview();
   }, [loadOverview]);
+
+  /**
+   * Why: Prefer SQL GROUP BY summaries — recent sample rows are capped and
+   * must never drive roster/KPI totals (that locked exceptions at 500).
+   * Only apply when payload from/to matches the selected period filter.
+   */
+  const periodDataAccurate =
+    Boolean(data) &&
+    String(data?.from_date ?? '') === period.from &&
+    String(data?.to_date ?? '') === period.to;
 
   const exceptionsByUser = useMemo(() => {
     const map = new Map<
@@ -148,57 +188,20 @@ export default function AdminAttendanceExceptions() {
         latestLateDate: string | null;
       }
     >();
-    for (const row of data?.exceptions ?? []) {
-      const uid = String(row.user_id ?? '');
-      if (!uid) continue;
-      const cur = map.get(uid) ?? {
-        exceptionCount: 0,
-        lateCount: 0,
-        officeActiveDays: 0,
-        latestExceptionDate: null as string | null,
-        latestLateDate: null as string | null,
-      };
-      cur.exceptionCount += 1;
-      if (!cur.latestExceptionDate || row.exception_date > cur.latestExceptionDate) {
-        cur.latestExceptionDate = row.exception_date;
-      }
-      map.set(uid, cur);
-    }
-    for (const row of data?.late_days ?? []) {
-      const uid = String(row.user_id ?? '');
-      if (!uid) continue;
-      const cur = map.get(uid) ?? {
-        exceptionCount: 0,
-        lateCount: 0,
-        officeActiveDays: 0,
-        latestExceptionDate: null as string | null,
-        latestLateDate: null as string | null,
-      };
-      cur.lateCount += 1;
-      if (!cur.latestLateDate || row.submission_date > cur.latestLateDate) {
-        cur.latestLateDate = row.submission_date;
-      }
-      map.set(uid, cur);
-    }
+    if (!periodDataAccurate) return map;
     for (const summary of data?.users ?? []) {
       const uid = String(summary.user_id ?? '');
       if (!uid) continue;
-      const cur = map.get(uid) ?? {
-        exceptionCount: summary.exception_count ?? 0,
-        lateCount: summary.late_count ?? 0,
-        officeActiveDays: summary.office_active_days ?? 0,
+      map.set(uid, {
+        exceptionCount: Number(summary.exception_count) || 0,
+        lateCount: Number(summary.late_count) || 0,
+        officeActiveDays: Number(summary.office_active_days) || 0,
         latestExceptionDate: summary.latest_exception_date ?? null,
         latestLateDate: summary.latest_late_date ?? null,
-      };
-      cur.officeActiveDays = summary.office_active_days ?? cur.officeActiveDays ?? 0;
-      if (!map.has(uid)) {
-        map.set(uid, cur);
-      } else {
-        map.set(uid, { ...cur, officeActiveDays: summary.office_active_days ?? 0 });
-      }
+      });
     }
     return map;
-  }, [data]);
+  }, [data, periodDataAccurate]);
 
   const roster: UserRosterRow[] = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -219,6 +222,9 @@ export default function AdminAttendanceExceptions() {
         const r = String(row.user.role || '').toLowerCase();
         if (r !== roleFilter) return false;
       }
+      const active = isAccountActive(row.user);
+      if (accountFilter === 'active' && !active) return false;
+      if (accountFilter === 'deactivated' && active) return false;
       if (activityFilter === 'exceptions' && row.exceptionCount <= 0) return false;
       if (activityFilter === 'late' && row.lateCount <= 0) return false;
       if (activityFilter === 'office' && row.officeActiveDays <= 0) return false;
@@ -231,6 +237,8 @@ export default function AdminAttendanceExceptions() {
         row.user.name,
         row.user.role,
         row.user.status,
+        active ? 'active' : 'deactivated inactive',
+        row.user.tester_type === 'codo' ? 'codo tester' : '',
         row.exceptionCount ? 'exception' : '',
         row.lateCount ? 'late' : '',
         row.officeActiveDays ? 'office' : '',
@@ -241,8 +249,17 @@ export default function AdminAttendanceExceptions() {
       return hay.includes(q);
     });
 
-    return [...filtered].sort((a, b) => compareUsersByActivityThenHours(a.user, b.user));
-  }, [users, exceptionsByUser, query, roleFilter, activityFilter]);
+    return [...filtered].sort((a, b) => compareAttendancePeople(a.user, b.user));
+  }, [users, exceptionsByUser, query, roleFilter, accountFilter, activityFilter]);
+
+  const activePeopleCount = useMemo(
+    () => users.filter((user) => isAccountActive(user)).length,
+    [users]
+  );
+  const deactivatedPeopleCount = useMemo(
+    () => users.filter((user) => !isAccountActive(user)).length,
+    [users]
+  );
 
   const hasActiveFilters =
     query.trim() !== '' || roleFilter !== 'all' || activityFilter !== 'all';
@@ -382,13 +399,18 @@ export default function AdminAttendanceExceptions() {
     );
   }
 
-  const usersWithExceptions = users.filter((u) => {
-    const stats = exceptionsByUser.get(String(u.id));
-    return (stats?.exceptionCount ?? 0) > 0;
-  }).length;
-  const grantUserOfficeDays = exceptionsByUser.get(String(grantUserId))?.officeActiveDays ?? 0;
-  const selectedOfficeName =
-    users.find((u) => String(u.id) === grantUserId)?.username || 'selected';
+  const pendingWfhCount = pendingWfh.length;
+  const exceptionTotal = data?.exception_count ?? 0;
+  const exceptionPeople =
+    data?.exception_people ??
+    users.filter((u) => (exceptionsByUser.get(String(u.id))?.exceptionCount ?? 0) > 0)
+      .length;
+  const lateTotal = data?.late_count ?? 0;
+  const latePeople = data?.late_people ?? 0;
+  const peopleAtLateLimit = data?.people_at_late_limit ?? 0;
+  const lateLimit = data?.late_limit ?? 0;
+  const officeTotal = data?.office_active_days_total ?? 0;
+  const kpiSkeleton = loading || !periodDataAccurate;
 
   return (
     <div className="min-w-0 w-full space-y-6 sm:space-y-8 overflow-x-hidden">
@@ -396,76 +418,133 @@ export default function AdminAttendanceExceptions() {
           <div className="absolute inset-0 bg-gradient-to-r from-sky-50/50 via-transparent to-blue-50/50 dark:from-sky-950/20 dark:via-transparent dark:to-blue-950/20" />
           <div className="relative bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-6 md:p-8">
             <div className="grid grid-cols-12 gap-4 sm:gap-6 min-w-0 w-full">
-              <div className="col-span-12 space-y-3 min-w-0">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="p-2 bg-gradient-to-br from-sky-500 to-blue-600 rounded-xl shadow-lg shrink-0">
-                    <CalendarClock className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
+              <div className="col-span-12 flex flex-col lg:flex-row lg:items-center justify-between gap-4 sm:gap-5 min-w-0">
+                <div className="space-y-3 min-w-0">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="p-2 bg-gradient-to-br from-sky-500 to-blue-600 rounded-xl shadow-lg shrink-0">
+                      <CalendarClock className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h1 className="text-2xl sm:text-3xl lg:text-5xl font-bold bg-gradient-to-r from-gray-900 via-gray-800 to-gray-700 dark:from-white dark:via-gray-100 dark:to-gray-300 bg-clip-text text-transparent tracking-tight break-words">
+                        Attendance exceptions
+                      </h1>
+                      <div className="h-1 w-16 sm:w-20 bg-gradient-to-r from-sky-500 to-blue-600 rounded-full mt-2" />
+                    </div>
                   </div>
-                  <div className="min-w-0 flex-1">
-                    <h1 className="text-2xl sm:text-3xl lg:text-5xl font-bold bg-gradient-to-r from-gray-900 via-gray-800 to-gray-700 dark:from-white dark:via-gray-100 dark:to-gray-300 bg-clip-text text-transparent tracking-tight break-words">
-                      Attendance exceptions
-                    </h1>
-                    <div className="h-1 w-16 sm:w-20 bg-gradient-to-r from-sky-500 to-blue-600 rounded-full mt-2" />
-                  </div>
+                  <p className="text-gray-600 dark:text-gray-400 text-sm sm:text-base lg:text-lg font-medium max-w-2xl">
+                    Totals follow the period filter · open a person for day-level Office / WFH,
+                    exceptions, and late check-ins.
+                  </p>
                 </div>
-                <p className="text-gray-600 dark:text-gray-400 text-sm sm:text-base lg:text-lg font-medium max-w-2xl">
-                  Browse people below, then open their page for day details, weekly Office &amp; WFH
-                  tables, exceptions, and late check-ins.
-                </p>
+
+                <div className="min-w-0 w-full lg:w-auto lg:max-w-md xl:max-w-lg lg:ml-auto">
+                  <DashboardPeriodFilter
+                    preset={periodPreset}
+                    customFrom={customFrom}
+                    customTo={customTo}
+                    period={period}
+                    onPresetChange={setPeriodPreset}
+                    onCustomFromChange={setCustomFrom}
+                    onCustomToChange={setCustomTo}
+                    isFetching={loading}
+                  />
+                </div>
               </div>
 
-              <div className="col-span-12 flex flex-wrap items-stretch gap-3 min-w-0">
-                <div className="flex items-center gap-3 px-4 py-3 bg-gradient-to-r from-sky-50 to-blue-50 dark:from-sky-950/30 dark:to-blue-950/30 border border-sky-200 dark:border-sky-800 rounded-xl shadow-sm min-w-0 flex-1 basis-[min(100%,11rem)] sm:basis-[min(100%,12rem)]">
-                  <div className="p-1.5 bg-sky-500 rounded-lg shrink-0">
-                    <MapPin className="h-5 w-5 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xl sm:text-2xl font-bold text-sky-700 dark:text-sky-300 tabular-nums leading-none">
-                      {grantUserOfficeDays}
+              <div className="col-span-12 grid grid-cols-12 gap-3 min-w-0">
+                {/* Pending WFH — actionable (live queue, not period-scoped) */}
+                <div className="col-span-12 sm:col-span-6 xl:col-span-3 rounded-2xl border border-amber-200/80 dark:border-amber-800/60 bg-gradient-to-br from-amber-50 to-orange-50/80 dark:from-amber-950/40 dark:to-orange-950/20 p-4 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-amber-800/80 dark:text-amber-200/80">
+                      Pending WFH
                     </p>
-                    <p className="text-[11px] text-sky-700/80 dark:text-sky-300/80 truncate mt-1">
-                      office days · {selectedOfficeName}
-                    </p>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-700 dark:text-amber-300 shrink-0">
+                      <Home className="h-4 w-4" aria-hidden />
+                    </span>
                   </div>
+                  {loading && !data ? (
+                    <Skeleton className="mt-3 h-8 w-16 rounded-lg" />
+                  ) : (
+                    <p className="mt-2 text-3xl font-bold tabular-nums text-amber-900 dark:text-amber-100 leading-none">
+                      {pendingWfhCount}
+                    </p>
+                  )}
+                  <p className="mt-2 text-xs text-amber-800/75 dark:text-amber-200/70">
+                    {pendingWfhCount === 0
+                      ? 'No requests waiting'
+                      : `${pendingWfhCount === 1 ? '1 request' : `${pendingWfhCount} requests`} need review`}
+                  </p>
                 </div>
-                <div className="flex items-center gap-3 px-4 py-3 bg-gradient-to-r from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border border-emerald-200 dark:border-emerald-800 rounded-xl shadow-sm min-w-0 flex-1 basis-[min(100%,11rem)] sm:basis-[min(100%,12rem)]">
-                  <div className="p-1.5 bg-emerald-500 rounded-lg shrink-0">
-                    <UserRound className="h-5 w-5 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xl sm:text-2xl font-bold text-emerald-700 dark:text-emerald-300 tabular-nums leading-none">
-                      {data?.office_active_days_total ?? 0}
+
+                {/* Exceptions in selected period */}
+                <div className="col-span-12 sm:col-span-6 xl:col-span-3 rounded-2xl border border-violet-200/80 dark:border-violet-800/60 bg-gradient-to-br from-violet-50 to-indigo-50/80 dark:from-violet-950/40 dark:to-indigo-950/20 p-4 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-violet-800/80 dark:text-violet-200/80">
+                      Exceptions · {period.title}
                     </p>
-                    <p className="text-[11px] text-emerald-700/80 dark:text-emerald-300/80 mt-1 truncate">
-                      office days total
-                    </p>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-violet-500/15 text-violet-700 dark:text-violet-300 shrink-0">
+                      <CalendarClock className="h-4 w-4" aria-hidden />
+                    </span>
                   </div>
+                  {kpiSkeleton ? (
+                    <Skeleton className="mt-3 h-8 w-20 rounded-lg" />
+                  ) : (
+                    <p className="mt-2 text-3xl font-bold tabular-nums text-violet-900 dark:text-violet-100 leading-none">
+                      {exceptionTotal.toLocaleString()}
+                    </p>
+                  )}
+                  <p className="mt-2 text-xs text-violet-800/75 dark:text-violet-200/70">
+                    {exceptionPeople} {exceptionPeople === 1 ? 'person' : 'people'} ·{' '}
+                    {period.rangeLabel}
+                  </p>
                 </div>
-                <div className="flex items-center gap-3 px-4 py-3 bg-gradient-to-r from-violet-50 to-indigo-50 dark:from-violet-950/30 dark:to-indigo-950/30 border border-violet-200 dark:border-violet-800 rounded-xl shadow-sm min-w-0 flex-1 basis-[min(100%,11rem)] sm:basis-[min(100%,12rem)]">
-                  <div className="p-1.5 bg-violet-500 rounded-lg shrink-0">
-                    <CalendarClock className="h-5 w-5 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xl sm:text-2xl font-bold text-violet-700 dark:text-violet-300 tabular-nums leading-none">
-                      {data?.exception_count ?? 0}
+
+                {/* Late in selected period */}
+                <div className="col-span-12 sm:col-span-6 xl:col-span-3 rounded-2xl border border-rose-200/80 dark:border-rose-800/60 bg-gradient-to-br from-rose-50 to-orange-50/80 dark:from-rose-950/40 dark:to-orange-950/20 p-4 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-rose-800/80 dark:text-rose-200/80">
+                      Late · {period.title}
                     </p>
-                    <p className="text-[11px] text-violet-700/80 dark:text-violet-300/80 mt-1 truncate">
-                      exceptions · {usersWithExceptions} people
-                    </p>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-rose-500/15 text-rose-700 dark:text-rose-300 shrink-0">
+                      <AlertTriangle className="h-4 w-4" aria-hidden />
+                    </span>
                   </div>
+                  {kpiSkeleton ? (
+                    <Skeleton className="mt-3 h-8 w-20 rounded-lg" />
+                  ) : (
+                    <p className="mt-2 text-3xl font-bold tabular-nums text-rose-900 dark:text-rose-100 leading-none">
+                      {lateTotal.toLocaleString()}
+                    </p>
+                  )}
+                  <p className="mt-2 text-xs text-rose-800/75 dark:text-rose-200/70">
+                    {latePeople} {latePeople === 1 ? 'person' : 'people'}
+                    {lateLimit > 0
+                      ? ` · ${peopleAtLateLimit} at limit (${lateLimit})`
+                      : ''}{' '}
+                    · {period.rangeLabel}
+                  </p>
                 </div>
-                <div className="flex items-center gap-3 px-4 py-3 bg-gradient-to-r from-rose-50 to-orange-50 dark:from-rose-950/30 dark:to-orange-950/30 border border-rose-200 dark:border-rose-800 rounded-xl shadow-sm min-w-0 flex-1 basis-[min(100%,11rem)] sm:basis-[min(100%,12rem)]">
-                  <div className="p-1.5 bg-rose-500 rounded-lg shrink-0">
-                    <Home className="h-5 w-5 text-white" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xl sm:text-2xl font-bold text-rose-700 dark:text-rose-300 tabular-nums leading-none">
-                      {data?.late_count ?? 0}
+
+                {/* Office days in selected period */}
+                <div className="col-span-12 sm:col-span-6 xl:col-span-3 rounded-2xl border border-emerald-200/80 dark:border-emerald-800/60 bg-gradient-to-br from-emerald-50 to-teal-50/80 dark:from-emerald-950/40 dark:to-teal-950/20 p-4 min-w-0">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-[11px] font-semibold uppercase tracking-wide text-emerald-800/80 dark:text-emerald-200/80">
+                      Office days · {period.title}
                     </p>
-                    <p className="text-[11px] text-rose-700/80 dark:text-rose-300/80 mt-1 truncate">
-                      late on record
-                    </p>
+                    <span className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 shrink-0">
+                      <Users className="h-4 w-4" aria-hidden />
+                    </span>
                   </div>
+                  {kpiSkeleton ? (
+                    <Skeleton className="mt-3 h-8 w-20 rounded-lg" />
+                  ) : (
+                    <p className="mt-2 text-3xl font-bold tabular-nums text-emerald-900 dark:text-emerald-100 leading-none">
+                      {officeTotal.toLocaleString()}
+                    </p>
+                  )}
+                  <p className="mt-2 text-xs text-emerald-800/75 dark:text-emerald-200/70">
+                    Team office check-ins · {period.rangeLabel}
+                  </p>
                 </div>
               </div>
             </div>
@@ -720,7 +799,31 @@ export default function AdminAttendanceExceptions() {
             <Skeleton className="col-span-12 h-64 sm:h-80 rounded-2xl" />
           </div>
         ) : (
-          <div className="space-y-6 sm:space-y-8 min-w-0">
+          <Tabs
+            value={accountFilter}
+            onValueChange={(v) =>
+              setAccountFilter(v === 'deactivated' ? 'deactivated' : 'active')
+            }
+            className="w-full space-y-6 sm:space-y-8 min-w-0"
+          >
+            <ListPageTabsShell underlayClassName="from-gray-50/50 to-sky-50/50 dark:from-gray-800/50 dark:to-sky-900/50">
+              <ListPageTabTrigger value="active">
+                <Users className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2 shrink-0" />
+                <span className="truncate">Active</span>
+                <span className="ml-1 sm:ml-2 px-1.5 sm:px-2 py-0.5 sm:py-1 bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 rounded-full text-[10px] sm:text-xs font-bold shrink-0">
+                  {activePeopleCount}
+                </span>
+              </ListPageTabTrigger>
+              <ListPageTabTrigger value="deactivated">
+                <UserRound className="h-4 w-4 sm:h-5 sm:w-5 mr-1.5 sm:mr-2 shrink-0" />
+                <span className="truncate">Deactivated</span>
+                <span className="ml-1 sm:ml-2 px-1.5 sm:px-2 py-0.5 sm:py-1 bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 rounded-full text-[10px] sm:text-xs font-bold shrink-0">
+                  {deactivatedPeopleCount}
+                </span>
+              </ListPageTabTrigger>
+            </ListPageTabsShell>
+
+          <div className={cn(LIST_TABS_CONTENT, 'min-w-0')}>
             {/* Search & Filter — same pattern as Bugs / Fixes / Updates */}
             <div className="relative w-full min-w-0">
               <div className="absolute inset-0 bg-gradient-to-r from-gray-50/30 to-sky-50/30 dark:from-gray-800/30 dark:to-sky-900/30 rounded-2xl pointer-events-none" />
@@ -758,7 +861,7 @@ export default function AdminAttendanceExceptions() {
                     />
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 min-w-0">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 min-w-0">
                     <div className={filterFieldClass}>
                       <div className="p-1.5 bg-violet-500 rounded-lg shrink-0">
                         <Shield className="h-4 w-4 text-white" />
@@ -769,8 +872,8 @@ export default function AdminAttendanceExceptions() {
                             <SelectValue placeholder="Role" />
                           </SelectTrigger>
                           <SelectContent position="popper" className="z-[60]">
-                            <SelectItem value="all">All roles</SelectItem>
-                            {WORKFORCE_ROLE_FILTER_OPTIONS.map((opt) => (
+                            <SelectItem value="all">All staff roles</SelectItem>
+                            {ATTENDANCE_PEOPLE_ROLE_FILTER_OPTIONS.map((opt) => (
                               <SelectItem key={opt.value} value={opt.value}>
                                 {opt.label}
                               </SelectItem>
@@ -822,13 +925,22 @@ export default function AdminAttendanceExceptions() {
             <div className="relative overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-r from-gray-50/40 to-sky-50/40 dark:from-gray-800/40 dark:to-sky-900/40 rounded-2xl" />
               <div className="relative bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-5 md:p-6 space-y-4 min-w-0">
-                <div className="flex items-center gap-2">
-                  <div className="p-1.5 bg-sky-500 rounded-lg">
+                <div className="flex flex-wrap items-center gap-2">
+                  <div className="p-1.5 bg-sky-500 rounded-lg shrink-0">
                     <UserRound className="h-4 w-4 text-white" />
                   </div>
-                  <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">
-                    People
-                  </h3>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">
+                      People
+                    </h3>
+                    <p className="text-[11px] sm:text-xs text-muted-foreground">
+                      Developers, CODO Testers &amp; Creators ·{' '}
+                      {accountFilter === 'deactivated'
+                        ? 'deactivated accounts'
+                        : 'active accounts'}{' '}
+                      · {period.title} ({period.rangeLabel})
+                    </p>
+                  </div>
                   <Badge variant="outline" className="rounded-xl tabular-nums ms-auto">
                     {roster.length}
                   </Badge>
@@ -844,7 +956,9 @@ export default function AdminAttendanceExceptions() {
                       <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400">
                         {hasActiveFilters
                           ? 'No people match this search and filters.'
-                          : 'No active teammates found.'}
+                          : accountFilter === 'deactivated'
+                            ? 'No deactivated Developers, CODO Testers, or Creators.'
+                            : 'No active Developers, CODO Testers, or Creators found.'}
                       </p>
                     </div>
                   </div>
@@ -852,9 +966,19 @@ export default function AdminAttendanceExceptions() {
                   <div className="grid gap-3 sm:gap-4 grid-cols-1 sm:grid-cols-2 xl:grid-cols-3">
                     {roster.map((row) => {
                       const uid = String(row.user.id);
+                      const accountActive = isAccountActive(row.user);
                       const hoursLabel = formatHoursShort(row.user.today_hours_worked);
-                      const statusBit =
-                        row.user.status === 'active'
+                      const roleLabel =
+                        String(row.user.role || '').toLowerCase() === 'tester'
+                          ? 'CODO Tester'
+                          : String(row.user.role || '').toLowerCase() === 'developer'
+                            ? 'Developer'
+                            : String(row.user.role || '').toLowerCase() === 'creator'
+                              ? 'Creator'
+                              : row.user.role;
+                      const statusBit = !accountActive
+                        ? 'Deactivated'
+                        : row.user.status === 'active'
                           ? 'Active'
                           : row.user.status === 'idle'
                             ? 'Idle'
@@ -870,24 +994,48 @@ export default function AdminAttendanceExceptions() {
                             'text-left rounded-2xl border px-3 py-3 sm:px-4 transition-all min-w-0 w-full shadow-sm',
                             'hover:border-sky-500/40 hover:bg-sky-500/5 hover:shadow-md hover:scale-[1.01]',
                             'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-500/40',
-                            'border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-800/50'
+                            accountActive
+                              ? 'border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-800/50'
+                              : 'border-dashed border-gray-300/80 dark:border-gray-600/70 bg-muted/30 dark:bg-gray-900/40 opacity-90'
                           )}
                         >
                           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
-                            <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl bg-gradient-to-br from-sky-500/15 to-blue-600/15 flex items-center justify-center shrink-0">
-                              <UserRound className="h-4 w-4 sm:h-5 sm:w-5 text-sky-600 dark:text-sky-400" />
+                            <div
+                              className={cn(
+                                'h-9 w-9 sm:h-10 sm:w-10 rounded-xl flex items-center justify-center shrink-0',
+                                accountActive
+                                  ? 'bg-gradient-to-br from-sky-500/15 to-blue-600/15'
+                                  : 'bg-muted'
+                              )}
+                            >
+                              <UserRound
+                                className={cn(
+                                  'h-4 w-4 sm:h-5 sm:w-5',
+                                  accountActive
+                                    ? 'text-sky-600 dark:text-sky-400'
+                                    : 'text-muted-foreground'
+                                )}
+                              />
                             </div>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-center gap-2 min-w-0">
                                 <p className="font-semibold text-sm sm:text-base truncate text-gray-900 dark:text-white">
                                   {row.user.username}
                                 </p>
+                                {!accountActive ? (
+                                  <Badge
+                                    variant="outline"
+                                    className="rounded-xl h-5 px-1.5 text-[10px] shrink-0 border-rose-300/70 text-rose-700 dark:text-rose-300"
+                                  >
+                                    Deactivated
+                                  </Badge>
+                                ) : null}
                                 <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground ms-auto" />
                               </div>
-                              <p className="text-[11px] sm:text-xs text-muted-foreground capitalize truncate mt-0.5">
+                              <p className="text-[11px] sm:text-xs text-muted-foreground truncate mt-0.5">
                                 {[
-                                  row.user.role,
-                                  hoursLabel ? `${hoursLabel} today` : null,
+                                  roleLabel,
+                                  accountActive && hoursLabel ? `${hoursLabel} today` : null,
                                   statusBit || null,
                                 ]
                                   .filter(Boolean)
@@ -924,16 +1072,30 @@ export default function AdminAttendanceExceptions() {
                                 >
                                   {row.lateCount} late
                                 </Badge>
-                                {row.latestExceptionDate ? (
-                                  <span className="text-[10px] sm:text-[11px] text-muted-foreground tabular-nums">
-                                    <span className="sm:hidden">
-                                      {formatDayShort(row.latestExceptionDate)}
+                                {(() => {
+                                  const activityDates = [row.latestLateDate, row.latestExceptionDate]
+                                    .filter((d): d is string => Boolean(d))
+                                    .sort();
+                                  const activityDate =
+                                    activityDates.length > 0
+                                      ? activityDates[activityDates.length - 1]
+                                      : null;
+                                  if (!activityDate) return null;
+                                  const isFuture =
+                                    activityDate > todayYMD() &&
+                                    activityDate === row.latestExceptionDate;
+                                  return (
+                                    <span className="text-[10px] sm:text-[11px] text-muted-foreground tabular-nums">
+                                      <span className="sm:hidden">
+                                        {formatDayShort(activityDate)}
+                                      </span>
+                                      <span className="hidden sm:inline">
+                                        {isFuture ? 'Through' : 'Latest'}{' '}
+                                        {formatDay(activityDate)}
+                                      </span>
                                     </span>
-                                    <span className="hidden sm:inline">
-                                      Latest {formatDay(row.latestExceptionDate)}
-                                    </span>
-                                  </span>
-                                ) : null}
+                                  );
+                                })()}
                               </div>
                             </div>
                           </div>
@@ -945,6 +1107,7 @@ export default function AdminAttendanceExceptions() {
               </div>
             </div>
           </div>
+          </Tabs>
         )}
 
         <AlertDialog

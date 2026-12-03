@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
+  AlertTriangle,
   ArrowLeft,
   CalendarClock,
   Check,
@@ -41,6 +42,11 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/components/ui/use-toast';
+import {
+  LIST_TABS_CONTENT,
+  ListPageTabTrigger,
+  ListPageTabsShell,
+} from '@/components/layout/list-page';
 import { useAuth } from '@/context/AuthContext';
 import { cn, getEffectiveRole, hasPermissionOrAdmin } from '@/lib/utils';
 import { usePermissions } from '@/hooks/usePermissions';
@@ -70,6 +76,7 @@ import {
   formatDay,
   formatDayShort,
   formatHoursShort,
+  isAccountActive,
   summarizeDates,
   todayYMD,
   wfhStatusBadgeClass,
@@ -80,9 +87,10 @@ import {
   AttendancePeriodTable,
 } from '@/components/attendance/AttendanceDayCalendar';
 
+type DetailTab = 'overview' | 'attendance' | 'exceptions' | 'wfh' | 'late';
 
 /**
- * Admin attendance exception detail — one teammate's day tables, grants, WFH, lates.
+ * Admin attendance exception detail — one teammate at a glance, then focused tabs.
  */
 export default function AdminAttendanceExceptionUserDetail() {
   const { userId = '' } = useParams<{ userId: string }>();
@@ -105,8 +113,9 @@ export default function AdminAttendanceExceptionUserDetail() {
   const [attendanceTableTab, setAttendanceTableTab] = useState<'day' | 'weekly' | 'monthly'>(
     'day'
   );
+  /** Why: Tabs replace the old “section” dropdown so one open gives a clear story. */
+  const [detailTab, setDetailTab] = useState<DetailTab>('overview');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sectionFilter, setSectionFilter] = useState('all');
   const [wfhStatusFilter, setWfhStatusFilter] = useState('all');
   const [exceptionKindFilter, setExceptionKindFilter] = useState('all');
 
@@ -303,23 +312,39 @@ export default function AdminAttendanceExceptionUserDetail() {
     return monthlyAttendanceRows.filter((row) => row.label.toLowerCase().includes(q));
   }, [monthlyAttendanceRows, searchQuery]);
 
-  const showOffice = sectionFilter === 'all' || sectionFilter === 'office';
-  const showExceptions = sectionFilter === 'all' || sectionFilter === 'exceptions';
-  const showWfh = sectionFilter === 'all' || sectionFilter === 'wfh';
-  const showLate = sectionFilter === 'all' || sectionFilter === 'late';
+  const pendingWfhCount = useMemo(
+    () =>
+      detailWfhRequests.filter((r) => String(r.status || '').toLowerCase() === 'pending').length,
+    [detailWfhRequests]
+  );
+  const approvedWfhCount = useMemo(
+    () =>
+      detailWfhRequests.filter((r) => String(r.status || '').toLowerCase() === 'approved').length,
+    [detailWfhRequests]
+  );
+  const rejectedWfhCount = useMemo(
+    () =>
+      detailWfhRequests.filter((r) => String(r.status || '').toLowerCase() === 'rejected').length,
+    [detailWfhRequests]
+  );
+  const approvedLeaveCount = useMemo(
+    () =>
+      detailLeaveRequests.filter((r) => String(r.status || '').toLowerCase() === 'approved').length,
+    [detailLeaveRequests]
+  );
 
   const hasActiveFilters =
     searchQuery.trim() !== '' ||
-    sectionFilter !== 'all' ||
     wfhStatusFilter !== 'all' ||
     exceptionKindFilter !== 'all';
 
   const clearFilters = () => {
     setSearchQuery('');
-    setSectionFilter('all');
     setWfhStatusFilter('all');
     setExceptionKindFilter('all');
   };
+
+  const accountActive = detailUser ? isAccountActive(detailUser) : true;
 
   const filterTriggerClass =
     'w-full min-w-0 h-11 bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-xl shadow-sm hover:shadow-md transition-all duration-300 focus:ring-2 focus:ring-sky-500/40 focus:ring-offset-0 data-[state=open]:ring-2 data-[state=open]:ring-sky-500/40';
@@ -558,41 +583,21 @@ export default function AdminAttendanceExceptionUserDetail() {
                     <div className="h-1 w-16 sm:w-20 bg-gradient-to-r from-sky-500 to-blue-600 rounded-full mt-2" />
                   </div>
                 </div>
-                <p className="text-gray-600 dark:text-gray-400 text-sm sm:text-base lg:text-lg font-medium max-w-2xl capitalize">
-                  <span className="font-medium text-gray-800 dark:text-gray-200">
+                <p className="text-gray-600 dark:text-gray-400 text-sm sm:text-base lg:text-lg font-medium max-w-2xl">
+                  <span className="font-medium text-gray-800 dark:text-gray-200 capitalize">
                     {(detailUser?.role || 'teammate').toString()}
+                  </span>
+                  <span className="mx-1.5 text-border">·</span>
+                  <span className={accountActive ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-700 dark:text-rose-400'}>
+                    {accountActive ? 'Active' : 'Deactivated'}
                   </span>
                   {detailUser?.today_hours_worked
                     ? ` · ${formatHoursShort(detailUser.today_hours_worked)} today`
                     : ''}
-                  {' · '}
-                  Grant WFH or forgive late check-ins for this teammate
                 </p>
-                <div className="flex flex-wrap gap-1.5">
-                  <Badge
-                    variant="secondary"
-                    className="rounded-xl tabular-nums text-[10px] sm:text-xs gap-1 bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200"
-                  >
-                    <MapPin className="h-3 w-3 shrink-0" />
-                    {detailOfficeActiveDays} office
-                  </Badge>
-                  <Badge
-                    variant="outline"
-                    className="rounded-xl tabular-nums text-[10px] sm:text-xs gap-1 border-emerald-300 dark:border-emerald-700"
-                  >
-                    <Home className="h-3 w-3 shrink-0" />
-                    {detailWfhActiveDays} WFH
-                  </Badge>
-                  <Badge variant="outline" className="rounded-xl tabular-nums text-[10px] sm:text-xs">
-                    {detailExceptions.length} exception{detailExceptions.length === 1 ? '' : 's'}
-                  </Badge>
-                  <Badge
-                    variant={detailLates.length > 0 ? 'destructive' : 'outline'}
-                    className="rounded-xl tabular-nums text-[10px] sm:text-xs"
-                  >
-                    {detailLates.length} late
-                  </Badge>
-                </div>
+                <p className="text-xs sm:text-sm text-muted-foreground max-w-2xl">
+                  One place for attendance mode, exceptions, WFH requests, and late strikes.
+                </p>
               </div>
 
               <div className="col-span-12 xl:col-span-4 flex flex-col sm:flex-row xl:flex-col items-stretch gap-3 min-w-0">
@@ -622,67 +627,317 @@ export default function AdminAttendanceExceptionUserDetail() {
           </div>
         </div>
 
-        {/* Search & Filter — Bugs / Fixes / Updates pattern */}
-        {!loading ? (
-          <div className="relative w-full min-w-0">
-            <div className="absolute inset-0 bg-gradient-to-r from-gray-50/30 to-sky-50/30 dark:from-gray-800/30 dark:to-sky-900/30 rounded-2xl pointer-events-none" />
-            <div className="relative bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-5 md:p-6">
-              <div className="space-y-3 sm:space-y-4 min-w-0">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 bg-sky-500 rounded-lg shrink-0">
-                      <Search className="h-4 w-4 text-white" />
+        {loading ? (
+          <div className="grid grid-cols-12 gap-3 sm:gap-4">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="col-span-6 sm:col-span-4 lg:col-span-2 h-24 rounded-2xl" />
+            ))}
+            <Skeleton className="col-span-12 h-72 rounded-2xl" />
+          </div>
+        ) : (
+          <Tabs
+            value={detailTab}
+            onValueChange={(v) => setDetailTab(v as DetailTab)}
+            className="w-full space-y-6 sm:space-y-8 min-w-0"
+          >
+            <ListPageTabsShell
+              columns={6}
+              className="[&_[role=tablist]]:xl:grid-cols-5"
+              underlayClassName="from-gray-50/50 to-sky-50/50 dark:from-gray-800/50 dark:to-sky-900/50"
+            >
+              <ListPageTabTrigger value="overview">
+                <UserRound className="h-4 w-4 shrink-0" />
+                <span className="truncate">Overview</span>
+              </ListPageTabTrigger>
+              <ListPageTabTrigger value="attendance">
+                <MapPin className="h-4 w-4 shrink-0" />
+                <span className="truncate">Attendance</span>
+              </ListPageTabTrigger>
+              <ListPageTabTrigger value="exceptions">
+                <CalendarClock className="h-4 w-4 shrink-0" />
+                <span className="truncate">Exceptions</span>
+                <span className="ml-1 px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 rounded-full text-[10px] font-bold shrink-0">
+                  {detailExceptions.length}
+                </span>
+              </ListPageTabTrigger>
+              <ListPageTabTrigger value="wfh">
+                <Home className="h-4 w-4 shrink-0" />
+                <span className="truncate">WFH</span>
+                {pendingWfhCount > 0 ? (
+                  <span className="ml-1 px-1.5 py-0.5 bg-amber-100 dark:bg-amber-900/30 text-amber-800 dark:text-amber-300 rounded-full text-[10px] font-bold shrink-0">
+                    {pendingWfhCount}
+                  </span>
+                ) : null}
+              </ListPageTabTrigger>
+              <ListPageTabTrigger value="late">
+                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <span className="truncate">Late</span>
+                {detailLates.length > 0 ? (
+                  <span className="ml-1 px-1.5 py-0.5 bg-rose-100 dark:bg-rose-900/30 text-rose-800 dark:text-rose-300 rounded-full text-[10px] font-bold shrink-0">
+                    {detailLates.length}
+                  </span>
+                ) : null}
+              </ListPageTabTrigger>
+            </ListPageTabsShell>
+
+            <div className={cn(LIST_TABS_CONTENT, 'min-w-0')}>
+              {/* At-a-glance KPIs — always visible so one look tells the story */}
+              <div className="grid grid-cols-12 gap-3 sm:gap-4">
+                {(
+                  [
+                    {
+                      label: 'Office days',
+                      value: detailOfficeActiveDays,
+                      hint: 'Active office check-ins',
+                      tone: 'from-sky-500 to-blue-600',
+                      icon: MapPin,
+                      onClick: () => setDetailTab('attendance'),
+                    },
+                    {
+                      label: 'WFH days',
+                      value: detailWfhActiveDays,
+                      hint: 'Work-from-home days',
+                      tone: 'from-violet-500 to-indigo-600',
+                      icon: Home,
+                      onClick: () => setDetailTab('attendance'),
+                    },
+                    {
+                      label: 'Exceptions',
+                      value: detailExceptions.length,
+                      hint: 'Admin day grants',
+                      tone: 'from-amber-500 to-orange-600',
+                      icon: CalendarClock,
+                      onClick: () => setDetailTab('exceptions'),
+                    },
+                    {
+                      label: 'Pending WFH',
+                      value: pendingWfhCount,
+                      hint: `${approvedWfhCount} approved · ${rejectedWfhCount} rejected`,
+                      tone: 'from-emerald-500 to-teal-600',
+                      icon: Home,
+                      onClick: () => setDetailTab('wfh'),
+                    },
+                    {
+                      label: 'Late marks',
+                      value: detailLates.length,
+                      hint: 'Open late strikes',
+                      tone: 'from-rose-500 to-red-600',
+                      icon: AlertTriangle,
+                      onClick: () => setDetailTab('late'),
+                    },
+                    {
+                      label: 'Leave',
+                      value: approvedLeaveCount,
+                      hint: 'Approved leave requests',
+                      tone: 'from-teal-500 to-cyan-600',
+                      icon: CalendarClock,
+                      onClick: () => setDetailTab('attendance'),
+                    },
+                  ] as const
+                ).map((kpi) => (
+                  <button
+                    key={kpi.label}
+                    type="button"
+                    onClick={kpi.onClick}
+                    className="col-span-6 sm:col-span-4 lg:col-span-2 text-left rounded-2xl border border-gray-200/60 dark:border-gray-700/60 bg-white/80 dark:bg-gray-900/70 p-3.5 sm:p-4 shadow-sm hover:shadow-md hover:border-sky-300/60 dark:hover:border-sky-700/60 transition-all min-w-0"
+                  >
+                    <div className={cn('inline-flex p-1.5 rounded-xl bg-gradient-to-br text-white shadow mb-2', kpi.tone)}>
+                      <kpi.icon className="h-3.5 w-3.5" />
                     </div>
-                    <h3 className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white truncate">
-                      Search &amp; Filter
-                    </h3>
-                  </div>
-                  {hasActiveFilters ? (
-                    <p className="text-sm text-muted-foreground">
-                      Filters active on day records below
+                    <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-muted-foreground font-medium">
+                      {kpi.label}
                     </p>
-                  ) : null}
-                </div>
+                    <p className="text-2xl sm:text-3xl font-bold tabular-nums tracking-tight text-foreground mt-0.5">
+                      {kpi.value}
+                    </p>
+                    <p className="text-[11px] text-muted-foreground mt-1 line-clamp-2">{kpi.hint}</p>
+                  </button>
+                ))}
+              </div>
 
-                <div className="relative group w-full min-w-0">
-                  <Search className="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 group-focus-within:text-sky-500 transition-colors pointer-events-none" />
-                  <input
-                    type="text"
-                    placeholder="Search by date, note, or week/month label…"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="w-full min-w-0 pl-10 sm:pl-12 pr-3 sm:pr-4 py-2.5 sm:py-3 border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-sky-500/50 focus:border-sky-500 text-sm font-medium transition-all duration-300 shadow-sm hover:shadow-md"
-                    autoComplete="off"
-                    aria-label="Search day records"
-                  />
-                </div>
 
-                <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 min-w-0">
-                  <div className={filterFieldClass}>
-                    <div className="p-1.5 bg-blue-500 rounded-lg shrink-0">
-                      <Filter className="h-4 w-4 text-white" />
+              {detailTab === 'overview' ? (
+                <div className="relative overflow-hidden rounded-2xl min-w-0">
+                  <div className="absolute inset-0 bg-gradient-to-br from-sky-50/40 via-transparent to-blue-50/40 dark:from-sky-950/20 dark:to-blue-950/20 rounded-2xl pointer-events-none" />
+                  <div className="relative bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-5 md:p-6 space-y-5 min-w-0 shadow-sm">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <h2 className="text-base sm:text-lg font-semibold text-foreground">At a glance</h2>
+                        <p className="text-xs sm:text-sm text-muted-foreground mt-1">
+                          Full picture for this teammate — KPIs above, action queues below. Open a tab only when you need to act.
+                        </p>
+                      </div>
+                      <Badge
+                        variant="secondary"
+                        className={cn(
+                          'rounded-xl shrink-0',
+                          accountActive
+                            ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-200'
+                            : 'bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-200'
+                        )}
+                      >
+                        {accountActive ? 'Active account' : 'Deactivated'}
+                      </Badge>
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <Select value={sectionFilter} onValueChange={setSectionFilter}>
+
+                    <div className="grid grid-cols-12 gap-3 sm:gap-4">
+                      <button type="button" onClick={() => setDetailTab('wfh')} className="col-span-12 md:col-span-6 rounded-2xl border border-amber-200/70 dark:border-amber-800/50 bg-amber-50/40 dark:bg-amber-950/20 p-4 text-left hover:shadow-md transition-all">
+                        <p className="text-[11px] uppercase tracking-wider text-amber-800/80 dark:text-amber-200/80 font-medium">Needs review</p>
+                        <p className="text-2xl font-bold tabular-nums mt-1">{pendingWfhCount}</p>
+                        <p className="text-xs text-muted-foreground mt-1">Pending WFH · {approvedWfhCount} approved · {rejectedWfhCount} rejected</p>
+                      </button>
+                      <button type="button" onClick={() => setDetailTab('late')} className="col-span-12 md:col-span-6 rounded-2xl border border-rose-200/70 dark:border-rose-800/50 bg-rose-50/40 dark:bg-rose-950/20 p-4 text-left hover:shadow-md transition-all">
+                        <p className="text-[11px] uppercase tracking-wider text-rose-800/80 dark:text-rose-200/80 font-medium">Late strikes</p>
+                        <p className="text-2xl font-bold tabular-nums mt-1">{detailLates.length}</p>
+                        <p className="text-xs text-muted-foreground mt-1">Open marks counting toward Office-only</p>
+                      </button>
+                      <button type="button" onClick={() => setDetailTab('exceptions')} className="col-span-12 md:col-span-6 rounded-2xl border border-sky-200/70 dark:border-sky-800/50 bg-sky-50/40 dark:bg-sky-950/20 p-4 text-left hover:shadow-md transition-all">
+                        <p className="text-[11px] uppercase tracking-wider text-sky-800/80 dark:text-sky-200/80 font-medium">Exceptions</p>
+                        <p className="text-2xl font-bold tabular-nums mt-1">{detailExceptions.length}</p>
+                        <p className="text-xs text-muted-foreground mt-1">Admin WFH / late-forgive grants</p>
+                      </button>
+                      <button type="button" onClick={() => setDetailTab('attendance')} className="col-span-12 md:col-span-6 rounded-2xl border border-violet-200/70 dark:border-violet-800/50 bg-violet-50/40 dark:bg-violet-950/20 p-4 text-left hover:shadow-md transition-all">
+                        <p className="text-[11px] uppercase tracking-wider text-violet-800/80 dark:text-violet-200/80 font-medium">Attendance mix</p>
+                        <p className="text-sm font-semibold mt-2 tabular-nums">
+                          {detailOfficeActiveDays} office · {detailWfhActiveDays} WFH · {approvedLeaveCount} leave
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1">Open calendar for day-level detail</p>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-12 gap-4">
+                      <div className="col-span-12 lg:col-span-4 space-y-2 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Pending WFH</p>
+                          <Button type="button" variant="ghost" size="sm" className="h-7 rounded-xl text-xs" onClick={() => setDetailTab('wfh')}>
+                            Open
+                          </Button>
+                        </div>
+                        {detailWfhRequests.filter((r) => String(r.status || '').toLowerCase() === 'pending').length === 0 ? (
+                          <p className="text-sm text-muted-foreground rounded-xl border border-dashed border-border/60 px-3 py-6 text-center">
+                            Nothing waiting for review
+                          </p>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            {detailWfhRequests
+                              .filter((r) => String(r.status || '').toLowerCase() === 'pending')
+                              .slice(0, 4)
+                              .map((row) => (
+                                <button
+                                  key={row.id}
+                                  type="button"
+                                  onClick={() => setDetailTab('wfh')}
+                                  className="rounded-xl border border-amber-200/60 dark:border-amber-800/40 px-3 py-2.5 text-left hover:bg-amber-50/50 dark:hover:bg-amber-950/20 transition-colors"
+                                >
+                                  <p className="text-sm font-medium">{formatDay(row.request_date)}</p>
+                                  <p className="text-[11px] text-muted-foreground mt-0.5 line-clamp-1">
+                                    {row.user_note?.trim() || 'No note from user'}
+                                  </p>
+                                </button>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="col-span-12 lg:col-span-4 space-y-2 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Recent exceptions</p>
+                          <Button type="button" variant="ghost" size="sm" className="h-7 rounded-xl text-xs" onClick={() => setDetailTab('exceptions')}>
+                            Open
+                          </Button>
+                        </div>
+                        {detailExceptions.length === 0 ? (
+                          <p className="text-sm text-muted-foreground rounded-xl border border-dashed border-border/60 px-3 py-6 text-center">
+                            No grants on file
+                          </p>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            {[...detailExceptions]
+                              .sort((a, b) => String(b.exception_date).localeCompare(String(a.exception_date)))
+                              .slice(0, 4)
+                              .map((row) => (
+                                <button
+                                  key={`${row.id}-${row.exception_date}`}
+                                  type="button"
+                                  onClick={() => setDetailTab('exceptions')}
+                                  className="rounded-xl border border-sky-200/60 dark:border-sky-800/40 px-3 py-2.5 text-left hover:bg-sky-50/50 dark:hover:bg-sky-950/20 transition-colors"
+                                >
+                                  <p className="text-sm font-medium">{formatDay(row.exception_date)}</p>
+                                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                                    {[row.allow_wfh ? 'WFH' : null, row.forgive_late ? 'Late forgiven' : null]
+                                      .filter(Boolean)
+                                      .join(' · ') || 'Exception'}
+                                  </p>
+                                </button>
+                              ))}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="col-span-12 lg:col-span-4 space-y-2 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Late marks</p>
+                          <Button type="button" variant="ghost" size="sm" className="h-7 rounded-xl text-xs" onClick={() => setDetailTab('late')}>
+                            Open
+                          </Button>
+                        </div>
+                        {detailLates.length === 0 ? (
+                          <p className="text-sm text-muted-foreground rounded-xl border border-dashed border-border/60 px-3 py-6 text-center">
+                            No open late strikes
+                          </p>
+                        ) : (
+                          <div className="flex flex-col gap-2">
+                            {detailLates.slice(0, 4).map((row) => (
+                              <button
+                                key={`${row.user_id}-${row.id}`}
+                                type="button"
+                                onClick={() => setDetailTab('late')}
+                                className="rounded-xl border border-rose-200/60 dark:border-rose-800/40 px-3 py-2.5 text-left hover:bg-rose-50/50 dark:hover:bg-rose-950/20 transition-colors"
+                              >
+                                <p className="text-sm font-medium">{formatDay(row.submission_date)}</p>
+                                <p className="text-[11px] text-muted-foreground mt-0.5">
+                                  {formatCheckIn(row.check_in_time)}
+                                  {row.late_strike_consumed ? ' · strike counted' : ' · open'}
+                                </p>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : null}
+
+              {(detailTab === 'attendance' || detailTab === 'exceptions' || detailTab === 'wfh' || detailTab === 'late') ? (
+                <div className="relative w-full min-w-0">
+                  <div className="absolute inset-0 bg-gradient-to-r from-gray-50/30 to-sky-50/30 dark:from-gray-800/30 dark:to-sky-900/30 rounded-2xl pointer-events-none" />
+                  <div className="relative bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-3 sm:p-4 space-y-3">
+                    <div className="relative group w-full min-w-0">
+                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400 group-focus-within:text-sky-500 pointer-events-none" />
+                      <input
+                        type="text"
+                        placeholder="Search dates, notes, or labels…"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="w-full min-w-0 pl-10 pr-3 py-2.5 border border-gray-200 dark:border-gray-700 rounded-xl bg-white dark:bg-gray-800 focus:outline-none focus:ring-2 focus:ring-sky-500/50 text-sm font-medium shadow-sm"
+                        autoComplete="off"
+                        aria-label="Search records"
+                      />
+                    </div>
+                    {detailTab === 'exceptions' ? (
+                      <Select value={exceptionKindFilter} onValueChange={setExceptionKindFilter}>
                         <SelectTrigger className={filterTriggerClass}>
-                          <SelectValue placeholder="Section" />
+                          <SelectValue placeholder="Exception type" />
                         </SelectTrigger>
                         <SelectContent position="popper" className="z-[60]">
-                          <SelectItem value="all">All sections</SelectItem>
-                          <SelectItem value="office">Office &amp; WFH tables</SelectItem>
-                          <SelectItem value="exceptions">Day exceptions</SelectItem>
-                          <SelectItem value="wfh">WFH requests</SelectItem>
-                          <SelectItem value="late">Late check-ins</SelectItem>
+                          <SelectItem value="all">All exception types</SelectItem>
+                          <SelectItem value="wfh">WFH allowed</SelectItem>
+                          <SelectItem value="forgive_late">Late forgiven</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
-                  </div>
-
-                  <div className={filterFieldClass}>
-                    <div className="p-1.5 bg-emerald-500 rounded-lg shrink-0">
-                      <Home className="h-4 w-4 text-white" />
-                    </div>
-                    <div className="min-w-0 flex-1">
+                    ) : null}
+                    {detailTab === 'wfh' ? (
                       <Select value={wfhStatusFilter} onValueChange={setWfhStatusFilter}>
                         <SelectTrigger className={filterTriggerClass}>
                           <SelectValue placeholder="WFH status" />
@@ -694,243 +949,201 @@ export default function AdminAttendanceExceptionUserDetail() {
                           <SelectItem value="rejected">Rejected</SelectItem>
                         </SelectContent>
                       </Select>
-                    </div>
-                  </div>
-
-                  <div className={filterFieldClass}>
-                    <div className="p-1.5 bg-violet-500 rounded-lg shrink-0">
-                      <CalendarClock className="h-4 w-4 text-white" />
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <Select value={exceptionKindFilter} onValueChange={setExceptionKindFilter}>
-                        <SelectTrigger className={filterTriggerClass}>
-                          <SelectValue placeholder="Exception type" />
-                        </SelectTrigger>
-                        <SelectContent position="popper" className="z-[60]">
-                          <SelectItem value="all">All exception types</SelectItem>
-                          <SelectItem value="wfh">WFH allowed</SelectItem>
-                          <SelectItem value="forgive_late">Late forgiven</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    ) : null}
+                    {hasActiveFilters ? (
+                      <div className="flex justify-end">
+                        <Button type="button" variant="outline" size="sm" onClick={clearFilters} className="rounded-xl h-9">
+                          Clear filters
+                        </Button>
+                      </div>
+                    ) : null}
                   </div>
                 </div>
-
-                {hasActiveFilters ? (
-                  <div className="flex justify-end">
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      onClick={clearFilters}
-                      className="h-10 sm:h-11 w-full sm:w-auto px-4 bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 rounded-xl shadow-sm hover:shadow-md transition-all duration-300 font-medium"
-                    >
-                      Clear filters
-                    </Button>
-                  </div>
-                ) : null}
-              </div>
-            </div>
-          </div>
-        ) : null}
-
-        {/* Grant exception — locked to this user */}
-        <div className="relative overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-r from-gray-50/30 to-sky-50/30 dark:from-gray-800/30 dark:to-sky-900/30 rounded-2xl" />
-          <div className="relative bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 bg-sky-500 rounded-lg">
-                  <CalendarClock className="h-4 w-4 text-white" />
-                </div>
-                <p className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">
-                  Grant exception
-                </p>
-              </div>
-              <Badge
-                variant="secondary"
-                className="rounded-xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200"
-              >
-                <UserRound className="h-3.5 w-3.5 mr-1.5" />
-                {detailUser?.username || 'User'}
-              </Badge>
-            </div>
-            <div className="grid grid-cols-12 gap-3 sm:gap-4">
-              <div className="col-span-12 md:col-span-6 space-y-2">
-                <Label>Dates</Label>
-                <DatePicker
-                  mode="multiple"
-                  values={exceptionDates}
-                  onChange={setExceptionDates}
-                  placeholder="Pick days or a full month"
-                  className="h-11 rounded-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm shadow-sm"
-                />
-                <p className="text-[11px] text-muted-foreground">
-                  Multi-select days, or use{' '}
-                  <span className="font-medium text-foreground/80">Select month</span> in the calendar
-                  for a full-month exemption.
-                </p>
-                {exceptionDates.length > 1 ? (
-                  <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
-                    {exceptionDates.map((d) => (
-                      <button
-                        key={d}
-                        type="button"
-                        disabled={saving}
-                        onClick={() => setExceptionDates((prev) => prev.filter((x) => x !== d))}
-                        className="inline-flex items-center gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-0.5 text-[11px] tabular-nums hover:border-destructive/50 hover:text-destructive transition-colors"
-                        title="Remove date"
-                      >
-                        {formatDayShort(d)}
-                        <X className="h-3 w-3 opacity-60" />
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-              <div className="col-span-12 md:col-span-6 space-y-2">
-                <Label htmlFor="att-detail-note">Admin note (optional)</Label>
-                <Input
-                  id="att-detail-note"
-                  value={adminNote}
-                  maxLength={255}
-                  onChange={(e) => setAdminNote(e.target.value.slice(0, 255))}
-                  placeholder="e.g. Client visit / transport delay"
-                  className="h-11 rounded-xl bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 shadow-sm"
-                />
-              </div>
-              <div className="col-span-12 sm:col-span-6 flex items-center justify-between gap-3 rounded-xl border border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-800/60 px-3 sm:px-4 py-3 min-w-0 shadow-sm">
-                <div className="flex items-start gap-2 min-w-0">
-                  <Home className="h-4 w-4 mt-0.5 text-emerald-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">Allow WFH</p>
-                    <p className="text-[11px] sm:text-xs text-muted-foreground break-words">
-                      Even during Office-only week
-                    </p>
-                  </div>
-                </div>
-                <Switch checked={allowWfh} onCheckedChange={setAllowWfh} disabled={saving} />
-              </div>
-              <div className="col-span-12 sm:col-span-6 flex items-center justify-between gap-3 rounded-xl border border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-800/60 px-3 sm:px-4 py-3 min-w-0 shadow-sm">
-                <div className="flex items-start gap-2 min-w-0">
-                  <MapPin className="h-4 w-4 mt-0.5 text-rose-600 shrink-0" />
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium">Forgive late check-in</p>
-                    <p className="text-[11px] sm:text-xs text-muted-foreground break-words">
-                      Clears late strike for those days
-                    </p>
-                  </div>
-                </div>
-                <Switch checked={forgiveLate} onCheckedChange={setForgiveLate} disabled={saving} />
-              </div>
-            </div>
-            <Button
-              onClick={() => void handleSave()}
-              disabled={saving || !userId || exceptionDates.length === 0}
-              className="rounded-xl h-11 px-6 bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-700 hover:to-blue-800 text-white font-semibold shadow-md"
-            >
-              {saving ? (
-                <span className="inline-flex items-center gap-2">
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                  Saving…
-                </span>
-              ) : exceptionDates.length > 1 ? (
-                `Save ${exceptionDates.length} exceptions`
-              ) : (
-                'Save exception'
-              )}
-            </Button>
-          </div>
-        </div>
-
-        {loading ? (
-          <div className="space-y-4">
-            <Skeleton className="h-48 w-full rounded-2xl" />
-            <Skeleton className="h-48 w-full rounded-2xl" />
-          </div>
-        ) : (
-          <div className="relative overflow-hidden rounded-2xl min-w-0">
-            <div className="absolute inset-0 bg-gradient-to-br from-sky-50/40 via-transparent to-blue-50/40 dark:from-sky-950/20 dark:to-blue-950/20 rounded-2xl" />
-            <div className="relative bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-5 md:p-6 grid grid-cols-12 gap-5 sm:gap-6 min-w-0 shadow-sm">
-              {/* Office & WFH */}
-              {showOffice ? (
-              <div className="col-span-12 space-y-3 min-w-0">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 bg-sky-500 rounded-lg shrink-0">
-                      <MapPin className="h-3.5 w-3.5 text-white" />
-                    </div>
-                    <p className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white">
-                      Office &amp; WFH days
-                    </p>
-                  </div>
-                  <p className="text-[11px] sm:text-xs text-muted-foreground">
-                    Last ~120 days · office, leave, exceptions, WFH
-                  </p>
-                </div>
-                <Tabs
-                  value={attendanceTableTab}
-                  onValueChange={(v) =>
-                    setAttendanceTableTab(
-                      v === 'weekly' ? 'weekly' : v === 'monthly' ? 'monthly' : 'day'
-                    )
-                  }
-                  className="w-full"
-                >
-                  <TabsList className="grid w-full grid-cols-3 rounded-xl h-10 bg-sky-50/80 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900/50 p-1">
-                    <TabsTrigger
-                      value="day"
-                      className="rounded-xl text-xs sm:text-sm data-[state=active]:bg-white dark:data-[state=active]:bg-gray-900 data-[state=active]:text-sky-700 dark:data-[state=active]:text-sky-300 data-[state=active]:shadow-sm"
-                    >
-                      Day
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="weekly"
-                      className="rounded-xl text-xs sm:text-sm data-[state=active]:bg-white dark:data-[state=active]:bg-gray-900 data-[state=active]:text-sky-700 dark:data-[state=active]:text-sky-300 data-[state=active]:shadow-sm"
-                    >
-                      Weekly
-                    </TabsTrigger>
-                    <TabsTrigger
-                      value="monthly"
-                      className="rounded-xl text-xs sm:text-sm data-[state=active]:bg-white dark:data-[state=active]:bg-gray-900 data-[state=active]:text-sky-700 dark:data-[state=active]:text-sky-300 data-[state=active]:shadow-sm"
-                    >
-                      Monthly
-                    </TabsTrigger>
-                  </TabsList>
-                  <TabsContent value="day" className="mt-3">
-                    <AttendanceDayCalendar
-                      rows={filteredDailyRows}
-                      emptySearch={searchQuery.trim() ? 'No days match this search.' : ''}
-                      attendanceDays={detailAttendanceDays}
-                      exceptions={detailExceptions}
-                      wfhRequests={detailWfhRequests}
-                      lates={detailLates}
-                      leaveRequests={detailLeaveRequests}
-                    />
-                  </TabsContent>
-                  <TabsContent value="weekly" className="mt-3">
-                    <AttendancePeriodTable
-                      rows={filteredWeeklyRows}
-                      periodLabel="Week"
-                      emptySearch={searchQuery.trim() ? 'No weeks match this search.' : ''}
-                      emptyDefault="No office or WFH days recorded for this user yet."
-                    />
-                  </TabsContent>
-                  <TabsContent value="monthly" className="mt-3">
-                    <AttendancePeriodTable
-                      rows={filteredMonthlyRows}
-                      periodLabel="Month"
-                      emptySearch={searchQuery.trim() ? 'No months match this search.' : ''}
-                      emptyDefault="No office or WFH days recorded for this user yet."
-                    />
-                  </TabsContent>
-                </Tabs>
-              </div>
               ) : null}
 
-              {/* Day exceptions */}
-              {showExceptions ? (
-              <div className="col-span-12 space-y-3 min-w-0">
+              {detailTab === 'attendance' ? (
+                <div className="relative overflow-hidden rounded-2xl min-w-0">
+                  <div className="absolute inset-0 bg-gradient-to-br from-sky-50/40 via-transparent to-blue-50/40 dark:from-sky-950/20 dark:to-blue-950/20 rounded-2xl" />
+                  <div className="relative bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-5 md:p-6 space-y-3 min-w-0 shadow-sm">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <div className="p-1.5 bg-sky-500 rounded-lg shrink-0">
+                          <MapPin className="h-3.5 w-3.5 text-white" />
+                        </div>
+                        <p className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white">
+                          Office &amp; WFH days
+                        </p>
+                      </div>
+                      <p className="text-[11px] sm:text-xs text-muted-foreground">
+                        Last ~120 days · tap a day for full detail
+                      </p>
+                    </div>
+                    <Tabs
+                      value={attendanceTableTab}
+                      onValueChange={(v) =>
+                        setAttendanceTableTab(
+                          v === 'weekly' ? 'weekly' : v === 'monthly' ? 'monthly' : 'day'
+                        )
+                      }
+                      className="w-full"
+                    >
+                      <TabsList className="grid w-full grid-cols-3 rounded-xl h-10 bg-sky-50/80 dark:bg-sky-950/30 border border-sky-100 dark:border-sky-900/50 p-1">
+                        <TabsTrigger
+                          value="day"
+                          className="rounded-xl text-xs sm:text-sm data-[state=active]:bg-white dark:data-[state=active]:bg-gray-900 data-[state=active]:text-sky-700 dark:data-[state=active]:text-sky-300 data-[state=active]:shadow-sm"
+                        >
+                          Day
+                        </TabsTrigger>
+                        <TabsTrigger
+                          value="weekly"
+                          className="rounded-xl text-xs sm:text-sm data-[state=active]:bg-white dark:data-[state=active]:bg-gray-900 data-[state=active]:text-sky-700 dark:data-[state=active]:text-sky-300 data-[state=active]:shadow-sm"
+                        >
+                          Weekly
+                        </TabsTrigger>
+                        <TabsTrigger
+                          value="monthly"
+                          className="rounded-xl text-xs sm:text-sm data-[state=active]:bg-white dark:data-[state=active]:bg-gray-900 data-[state=active]:text-sky-700 dark:data-[state=active]:text-sky-300 data-[state=active]:shadow-sm"
+                        >
+                          Monthly
+                        </TabsTrigger>
+                      </TabsList>
+                      <TabsContent value="day" className="mt-3">
+                        <AttendanceDayCalendar
+                          rows={filteredDailyRows}
+                          emptySearch={searchQuery.trim() ? 'No days match this search.' : ''}
+                          attendanceDays={detailAttendanceDays}
+                          exceptions={detailExceptions}
+                          wfhRequests={detailWfhRequests}
+                          lates={detailLates}
+                          leaveRequests={detailLeaveRequests}
+                        />
+                      </TabsContent>
+                      <TabsContent value="weekly" className="mt-3">
+                        <AttendancePeriodTable
+                          rows={filteredWeeklyRows}
+                          periodLabel="Week"
+                          emptySearch={searchQuery.trim() ? 'No weeks match this search.' : ''}
+                          emptyDefault="No office or WFH days recorded for this user yet."
+                        />
+                      </TabsContent>
+                      <TabsContent value="monthly" className="mt-3">
+                        <AttendancePeriodTable
+                          rows={filteredMonthlyRows}
+                          periodLabel="Month"
+                          emptySearch={searchQuery.trim() ? 'No months match this search.' : ''}
+                          emptyDefault="No office or WFH days recorded for this user yet."
+                        />
+                      </TabsContent>
+                    </Tabs>
+                  </div>
+                </div>
+              ) : null}
+
+              {detailTab === 'exceptions' ? (
+                <div className="space-y-6 min-w-0">
+              <div className="relative overflow-hidden rounded-2xl">
+                <div className="absolute inset-0 bg-gradient-to-r from-gray-50/30 to-sky-50/30 dark:from-gray-800/30 dark:to-sky-900/30 rounded-2xl pointer-events-none" />
+                <div className="relative bg-white/70 dark:bg-gray-900/70 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-4 sm:p-6 space-y-4 min-w-0 overflow-hidden">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <div className="p-1.5 bg-sky-500 rounded-lg">
+                        <CalendarClock className="h-4 w-4 text-white" />
+                      </div>
+                      <p className="text-base sm:text-lg font-semibold text-gray-900 dark:text-white">
+                        Grant exception
+                      </p>
+                    </div>
+                    <Badge
+                      variant="secondary"
+                      className="rounded-xl bg-sky-100 text-sky-800 dark:bg-sky-900/40 dark:text-sky-200"
+                    >
+                      <UserRound className="h-3.5 w-3.5 mr-1.5" />
+                      {detailUser?.username || 'User'}
+                    </Badge>
+                  </div>
+                  <div className="grid grid-cols-12 gap-3 sm:gap-4">
+                    <div className="col-span-12 md:col-span-6 space-y-2">
+                      <Label>Dates</Label>
+                      <DatePicker
+                        mode="multiple"
+                        values={exceptionDates}
+                        onChange={setExceptionDates}
+                        placeholder="Pick days or a full month"
+                        className="h-11 rounded-xl border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-sm shadow-sm"
+                      />
+                      <p className="text-[11px] text-muted-foreground">
+                        Multi-select days, or use{' '}
+                        <span className="font-medium text-foreground/80">Select month</span> for a full-month exemption.
+                      </p>
+                      {exceptionDates.length > 1 ? (
+                        <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto">
+                          {exceptionDates.map((d) => (
+                            <button
+                              key={d}
+                              type="button"
+                              disabled={saving}
+                              onClick={() => setExceptionDates((prev) => prev.filter((x) => x !== d))}
+                              className="inline-flex items-center gap-1 rounded-xl border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 px-2 py-0.5 text-[11px] tabular-nums hover:border-destructive/50 hover:text-destructive transition-colors"
+                              title="Remove date"
+                            >
+                              {formatDayShort(d)}
+                              <X className="h-3 w-3 opacity-60" />
+                            </button>
+                          ))}
+                        </div>
+                      ) : null}
+                    </div>
+                    <div className="col-span-12 md:col-span-6 space-y-2">
+                      <Label htmlFor="att-detail-note">Admin note (optional)</Label>
+                      <Input
+                        id="att-detail-note"
+                        value={adminNote}
+                        maxLength={255}
+                        onChange={(e) => setAdminNote(e.target.value.slice(0, 255))}
+                        placeholder="e.g. Client visit / transport delay"
+                        className="h-11 rounded-xl bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 shadow-sm"
+                      />
+                    </div>
+                    <div className="col-span-12 sm:col-span-6 flex items-center justify-between gap-3 rounded-xl border border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-800/60 px-3 sm:px-4 py-3 min-w-0 shadow-sm">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <Home className="h-4 w-4 mt-0.5 text-emerald-600 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">Allow WFH</p>
+                          <p className="text-[11px] sm:text-xs text-muted-foreground">Even during Office-only week</p>
+                        </div>
+                      </div>
+                      <Switch checked={allowWfh} onCheckedChange={setAllowWfh} disabled={saving} />
+                    </div>
+                    <div className="col-span-12 sm:col-span-6 flex items-center justify-between gap-3 rounded-xl border border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-800/60 px-3 sm:px-4 py-3 min-w-0 shadow-sm">
+                      <div className="flex items-start gap-2 min-w-0">
+                        <MapPin className="h-4 w-4 mt-0.5 text-rose-600 shrink-0" />
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium">Forgive late check-in</p>
+                          <p className="text-[11px] sm:text-xs text-muted-foreground">Clears late strike for those days</p>
+                        </div>
+                      </div>
+                      <Switch checked={forgiveLate} onCheckedChange={setForgiveLate} disabled={saving} />
+                    </div>
+                  </div>
+                  <Button
+                    onClick={() => void handleSave()}
+                    disabled={saving || !userId || exceptionDates.length === 0}
+                    className="rounded-xl h-11 px-6 bg-gradient-to-r from-sky-600 to-blue-700 hover:from-sky-700 hover:to-blue-800 text-white font-semibold shadow-md"
+                  >
+                    {saving ? (
+                      <span className="inline-flex items-center gap-2">
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Saving…
+                      </span>
+                    ) : exceptionDates.length > 1 ? (
+                      `Save ${exceptionDates.length} exceptions`
+                    ) : (
+                      'Save exception'
+                    )}
+                  </Button>
+                </div>
+              </div>
+                  <div className="rounded-2xl border border-gray-200/50 dark:border-gray-700/50 bg-white/80 dark:bg-gray-900/80 p-4 sm:p-5 space-y-3 min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <p className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white">
                     Day exceptions
@@ -976,7 +1189,7 @@ export default function AdminAttendanceExceptionUserDetail() {
                 {filteredExceptions.length === 0 ? (
                   <p className="text-sm text-muted-foreground rounded-xl border border-dashed border-gray-200 dark:border-gray-700 px-4 py-8 text-center">
                     {detailExceptions.length === 0
-                      ? 'No day exceptions for this user yet. Use Grant exception above.'
+                      ? 'No day exceptions for this user yet. Use Grant exception on this tab.'
                       : 'No exceptions match this search and filters.'}
                   </p>
                 ) : (
@@ -1046,12 +1259,12 @@ export default function AdminAttendanceExceptionUserDetail() {
                     })}
                   </div>
                 )}
-              </div>
+                  </div>
+                </div>
               ) : null}
 
-              {/* WFH requests */}
-              {showWfh ? (
-              <div className="col-span-12 space-y-3 min-w-0">
+              {detailTab === 'wfh' ? (
+                <div className="rounded-2xl border border-gray-200/50 dark:border-gray-700/50 bg-white/80 dark:bg-gray-900/80 p-4 sm:p-5 space-y-3 min-w-0">
                 <p className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white">
                   WFH requests
                   <span className="text-muted-foreground font-normal ml-2 tabular-nums">
@@ -1190,12 +1403,11 @@ export default function AdminAttendanceExceptionUserDetail() {
                     })}
                   </div>
                 )}
-              </div>
+                </div>
               ) : null}
 
-              {/* Late check-ins */}
-              {showLate ? (
-              <div className="col-span-12 space-y-3 min-w-0">
+              {detailTab === 'late' ? (
+                <div className="rounded-2xl border border-gray-200/50 dark:border-gray-700/50 bg-white/80 dark:bg-gray-900/80 p-4 sm:p-5 space-y-3 min-w-0">
                 <p className="text-sm sm:text-base font-semibold text-gray-900 dark:text-white">
                   Late check-ins
                   <span className="text-muted-foreground font-normal ml-2 tabular-nums">
@@ -1238,10 +1450,10 @@ export default function AdminAttendanceExceptionUserDetail() {
                     ))}
                   </div>
                 )}
-              </div>
+                </div>
               ) : null}
             </div>
-          </div>
+          </Tabs>
         )}
 
         <AlertDialog

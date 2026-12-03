@@ -14,9 +14,12 @@ import {
   isProjectComplianceRequired,
   latestTimelineChange,
   parseAppPublisherMeta,
+  parseAppPublishingForm,
   parseCategoryAssetLinks,
   parseProjectCategories,
   parseProjectPlatforms,
+  projectIsAmc,
+  projectShowsAppForm,
   PROJECT_CATEGORY_OPTIONS,
   PROJECT_PLATFORM_OPTIONS,
   Project,
@@ -29,11 +32,14 @@ import {
   BellRing,
   Building2,
   Calendar,
+  CalendarClock,
   CheckCircle2,
+  Clock,
   ExternalLink,
   FileText,
   Github,
   Globe,
+  Hourglass,
   Layers,
   Link2,
   Mail,
@@ -41,10 +47,14 @@ import {
   Paperclip,
   Pencil,
   Phone,
+  Rocket,
+  ShieldCheck,
   Smartphone,
+  Target,
   Timer,
   UserCircle,
   Users,
+  type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Link, useNavigate } from 'react-router-dom';
@@ -121,29 +131,53 @@ function SectionShell({
   );
 }
 
-function StatPill({
-  label,
+function OverviewDetailCard({
+  title,
   value,
-  highlight,
+  hint,
+  icon: Icon,
+  gradient,
+  chip,
+  valueClass,
 }: {
-  label: string;
+  title: string;
   value: string;
-  highlight?: boolean;
+  hint: string;
+  icon: LucideIcon;
+  gradient: string;
+  chip: string;
+  valueClass: string;
 }) {
   return (
     <div
       className={cn(
-        'rounded-xl border px-3 py-2.5 sm:px-4 sm:py-3 min-w-0',
-        highlight
-          ? 'border-blue-200/80 bg-blue-50/60 dark:border-blue-800/60 dark:bg-blue-950/30'
-          : 'border-gray-200/70 bg-gray-50/50 dark:border-gray-800/70 dark:bg-gray-800/30'
+        'group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-3.5 sm:p-5 shadow-sm min-w-0',
+        chip
       )}
     >
-      <p className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted-foreground truncate">
-        {label}
-      </p>
-      <p className="mt-1 text-sm sm:text-base font-semibold text-gray-900 dark:text-white break-words">
+      <div className="flex items-start justify-between gap-2 mb-3 min-w-0">
+        <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide sm:tracking-wider text-gray-500 dark:text-gray-400 leading-snug break-words min-w-0 flex-1 pr-1">
+          {title}
+        </span>
+        <div
+          className={cn(
+            'p-1.5 sm:p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0',
+            gradient
+          )}
+        >
+          <Icon className="h-3.5 w-3.5" />
+        </div>
+      </div>
+      <p
+        className={cn(
+          'text-xl sm:text-2xl font-bold tabular-nums tracking-tight break-words',
+          valueClass
+        )}
+      >
         {value}
+      </p>
+      <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2 break-words font-medium min-h-[1.25rem]">
+        {hint}
       </p>
     </div>
   );
@@ -262,12 +296,10 @@ function TeamRoleMembers({
 }
 
 function StatusStatPill({
-  label,
   status,
   value,
   completedAt,
 }: {
-  label: string;
   status: Project['status'];
   value: string;
   completedAt?: string | null;
@@ -279,34 +311,37 @@ function StatusStatPill({
   return (
     <div
       className={cn(
-        'rounded-xl border px-3 py-2.5 sm:px-4 sm:py-3 min-w-0',
+        'group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-3.5 sm:p-5 shadow-sm min-w-0',
         isClosed
-          ? 'border-emerald-300/70 bg-emerald-50/80 dark:border-emerald-800/60 dark:bg-emerald-950/30'
-          : 'border-gray-200/70 bg-gray-50/50 dark:border-gray-800/70 dark:bg-gray-800/30'
+          ? 'from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800'
+          : 'from-sky-50 to-blue-50 dark:from-sky-950/30 dark:to-blue-950/30 border-sky-200 dark:border-sky-800'
       )}
     >
-      <p className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted-foreground truncate">
-        {label}
-      </p>
-      <div className="mt-1.5">
-        <span
+      <div className="flex items-start justify-between gap-2 mb-3 min-w-0">
+        <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide sm:tracking-wider text-gray-500 dark:text-gray-400 leading-snug break-words min-w-0 flex-1 pr-1">
+          Status
+        </span>
+        <div
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold capitalize',
-            projectStatusBadgeClass(status)
+            'p-1.5 sm:p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0',
+            isClosed ? 'from-emerald-500 to-teal-600' : 'from-sky-500 to-blue-600'
           )}
         >
-          {isClosed && (
-            <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          )}
-          {value}
-        </span>
+          <CheckCircle2 className="h-3.5 w-3.5" />
+        </div>
       </div>
-      {completedLabel ? (
-        <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-100/70 px-2 py-0.5 text-[10px] sm:text-xs font-semibold text-emerald-800 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300">
-          <Calendar className="h-3 w-3 shrink-0" aria-hidden />
-          Completed {completedLabel}
-        </span>
-      ) : null}
+      <span
+        className={cn(
+          'inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-1 text-sm font-semibold capitalize break-words',
+          projectStatusBadgeClass(status)
+        )}
+      >
+        {isClosed ? <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden /> : null}
+        <span className="min-w-0 break-words">{value}</span>
+      </span>
+      <p className="text-xs text-muted-foreground mt-2 line-clamp-2 font-medium min-h-[1.25rem]">
+        {completedLabel ? `Completed ${completedLabel}` : 'Current project status'}
+      </p>
     </div>
   );
 }
@@ -314,33 +349,63 @@ function StatusStatPill({
 function DeadlineStatPill({
   deadline,
   status,
+  isAmc = false,
 }: {
   deadline?: string | null;
   status: Project['status'];
+  isAmc?: boolean;
 }) {
-  const reminder = getDeadlineTimerReminder(deadline, status);
+  const reminder = getDeadlineTimerReminder(deadline, status, { isAmc });
   const dateLabel = formatProjectDate(deadline);
+  const chip =
+    reminder.tone === 'overdue'
+      ? 'from-red-50 to-orange-50 dark:from-red-950/30 dark:to-orange-950/30 border-red-200 dark:border-red-800'
+      : reminder.tone === 'today' || reminder.tone === 'soon'
+        ? 'from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 border-amber-200 dark:border-amber-800'
+        : reminder.tone === 'done'
+          ? 'from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800'
+          : 'from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-blue-200 dark:border-blue-800';
+  const gradient =
+    reminder.tone === 'overdue'
+      ? 'from-red-500 to-orange-600'
+      : reminder.tone === 'today' || reminder.tone === 'soon'
+        ? 'from-amber-500 to-orange-600'
+        : reminder.tone === 'done'
+          ? 'from-emerald-500 to-teal-600'
+          : 'from-blue-500 to-indigo-600';
+  const valueClass =
+    reminder.tone === 'overdue'
+      ? 'text-red-700 dark:text-red-300'
+      : reminder.tone === 'today' || reminder.tone === 'soon'
+        ? 'text-amber-700 dark:text-amber-300'
+        : reminder.tone === 'done'
+          ? 'text-emerald-700 dark:text-emerald-300'
+          : 'text-blue-700 dark:text-blue-300';
 
   return (
     <div
       className={cn(
-        'rounded-xl border px-3 py-2.5 sm:px-4 sm:py-3 min-w-0',
-        reminder.tone === 'overdue'
-          ? 'border-red-300/80 bg-red-50/80 dark:border-red-800/60 dark:bg-red-950/30'
-          : reminder.tone === 'today' || reminder.tone === 'soon'
-            ? 'border-orange-300/80 bg-orange-50/80 dark:border-orange-800/60 dark:bg-orange-950/30'
-            : reminder.tone === 'done'
-              ? 'border-emerald-300/70 bg-emerald-50/80 dark:border-emerald-800/60 dark:bg-emerald-950/30'
-              : 'border-blue-200/80 bg-blue-50/60 dark:border-blue-800/60 dark:bg-blue-950/30'
+        'group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-3.5 sm:p-5 shadow-sm min-w-0',
+        chip
       )}
     >
-      <p className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted-foreground truncate">
-        Deadline
-      </p>
-      <p className="mt-1 text-sm sm:text-base font-semibold text-gray-900 dark:text-white break-words">
+      <div className="flex items-start justify-between gap-2 mb-3 min-w-0">
+        <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide sm:tracking-wider text-gray-500 dark:text-gray-400 leading-snug break-words min-w-0 flex-1 pr-1">
+          Deadline
+        </span>
+        <div
+          className={cn(
+            'p-1.5 sm:p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0',
+            gradient
+          )}
+        >
+          <CalendarClock className="h-3.5 w-3.5" />
+        </div>
+      </div>
+      <p className={cn('text-xl sm:text-2xl font-bold tracking-tight break-words', valueClass)}>
         {dateLabel}
       </p>
-      <span
+      <p
         className={cn(
           'mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] sm:text-xs font-semibold',
           deadlineTimerToneClass(reminder.tone)
@@ -348,10 +413,19 @@ function DeadlineStatPill({
       >
         <Timer className="h-3 w-3 shrink-0" aria-hidden />
         {reminder.label}
-      </span>
+      </p>
     </div>
   );
 }
+
+type TimelineField = {
+  label: string;
+  value: string;
+  fieldKey?: string;
+  deadlineHint?: string;
+  deadlineTone?: ReturnType<typeof getDeadlineTimerReminder>['tone'];
+  lastChange?: { username: string; changedAt: string } | null;
+};
 
 function TimelineItem({
   label,
@@ -359,13 +433,7 @@ function TimelineItem({
   deadlineHint,
   deadlineTone,
   lastChange,
-}: {
-  label: string;
-  value: string;
-  deadlineHint?: string;
-  deadlineTone?: ReturnType<typeof getDeadlineTimerReminder>['tone'];
-  lastChange?: { username: string; changedAt: string } | null;
-}) {
+}: TimelineField) {
   const isUnset = value === 'Not set';
   const isDeadline = label === 'Deadline' && deadlineHint;
 
@@ -386,11 +454,13 @@ function TimelineItem({
         )}
       />
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="text-[10px] sm:text-xs text-muted-foreground">{label}</p>
+        <p className="text-[10px] sm:text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          {label}
+        </p>
         <p
           className={cn(
-            'text-sm font-medium',
-            isUnset ? 'text-muted-foreground italic' : 'text-gray-900 dark:text-white'
+            'text-sm font-semibold break-words',
+            isUnset ? 'text-muted-foreground italic font-medium' : 'text-gray-900 dark:text-white'
           )}
         >
           {value}
@@ -411,6 +481,45 @@ function TimelineItem({
             Last changed by {lastChange.username} · {formatProjectDateTime(lastChange.changedAt)}
           </p>
         ) : null}
+      </div>
+    </div>
+  );
+}
+
+function TimelinePhaseCard({
+  title,
+  hint,
+  items,
+  tone,
+}: {
+  title: string;
+  hint: string;
+  items: TimelineField[];
+  tone: 'sky' | 'violet' | 'emerald';
+}) {
+  const setCount = items.filter((item) => item.value !== 'Not set').length;
+  const toneClass =
+    tone === 'violet'
+      ? 'border-violet-200/70 dark:border-violet-800/50 bg-violet-50/30 dark:bg-violet-950/15'
+      : tone === 'emerald'
+        ? 'border-emerald-200/70 dark:border-emerald-800/50 bg-emerald-50/30 dark:bg-emerald-950/15'
+        : 'border-sky-200/70 dark:border-sky-800/50 bg-sky-50/30 dark:bg-sky-950/15';
+
+  return (
+    <div className={cn('rounded-2xl border p-4 sm:p-5 min-w-0 space-y-4', toneClass)}>
+      <div className="flex items-start justify-between gap-2 min-w-0">
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">{title}</p>
+          <p className="text-[11px] sm:text-xs text-muted-foreground mt-0.5">{hint}</p>
+        </div>
+        <span className="shrink-0 rounded-xl border border-border/60 bg-background/70 px-2 py-1 text-[11px] font-semibold tabular-nums text-muted-foreground">
+          {setCount}/{items.length}
+        </span>
+      </div>
+      <div className="flex flex-col gap-4">
+        {items.map((item) => (
+          <TimelineItem key={item.label} {...item} />
+        ))}
       </div>
     </div>
   );
@@ -444,6 +553,10 @@ function renderDescription(text?: string) {
       {content}
     </p>
   );
+}
+
+function isFilled(value?: string | null): boolean {
+  return Boolean(value?.trim());
 }
 
 function LinkOrText({
@@ -486,6 +599,75 @@ function LinkOrText({
       ) : (
         <p className="text-sm text-muted-foreground italic">Not set</p>
       )}
+    </div>
+  );
+}
+
+function OpsCoverageChip({
+  label,
+  filled,
+  total,
+}: {
+  label: string;
+  filled: number;
+  total: number;
+}) {
+  const complete = total > 0 && filled >= total;
+  const partial = filled > 0 && !complete;
+  return (
+    <div
+      className={cn(
+        'inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-[11px] sm:text-xs font-semibold tabular-nums',
+        complete
+          ? 'border-emerald-200/80 bg-emerald-50 text-emerald-800 dark:border-emerald-800/50 dark:bg-emerald-950/30 dark:text-emerald-200'
+          : partial
+            ? 'border-amber-200/80 bg-amber-50 text-amber-900 dark:border-amber-800/50 dark:bg-amber-950/30 dark:text-amber-200'
+            : 'border-border/60 bg-muted/30 text-muted-foreground'
+      )}
+    >
+      {complete ? (
+        <CheckCircle2 className="h-3.5 w-3.5 shrink-0" aria-hidden />
+      ) : (
+        <span className="h-1.5 w-1.5 rounded-full bg-current opacity-70 shrink-0" aria-hidden />
+      )}
+      <span>{label}</span>
+      <span className="opacity-80">
+        {filled}/{total}
+      </span>
+    </div>
+  );
+}
+
+function OpsColumn({
+  title,
+  hint,
+  icon: Icon,
+  accentClass,
+  children,
+}: {
+  title: string;
+  hint: string;
+  icon: LucideIcon;
+  accentClass: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="col-span-12 lg:col-span-4 min-w-0 rounded-2xl border border-border/50 bg-muted/5 p-3 sm:p-4 space-y-3">
+      <div className="flex items-start gap-2.5 min-w-0">
+        <div
+          className={cn(
+            'flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br text-white shadow-sm',
+            accentClass
+          )}
+        >
+          <Icon className="h-4 w-4" />
+        </div>
+        <div className="min-w-0">
+          <p className="text-sm font-semibold text-foreground">{title}</p>
+          <p className="text-[11px] text-muted-foreground leading-snug mt-0.5">{hint}</p>
+        </div>
+      </div>
+      <div className="flex flex-col gap-2.5">{children}</div>
     </div>
   );
 }
@@ -633,19 +815,20 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
   const categoryLabels = categories.map(
     (c) => PROJECT_CATEGORY_OPTIONS.find((o) => o.value === c)?.label || c
   );
-  const appMetaRows = (
-    [
-      ['account', 'Account'],
-      ['company_name', 'Company name'],
-      ['mail_id', 'Mail Id'],
-      ['contact_number', 'Contact number'],
-      ['duns_number', 'DUNS Number'],
-      ['account_id', 'Account ID'],
-      ['play_store_transaction_id', 'Play store transaction ID'],
-      ['app_published_name', 'App published name'],
-      ['app_package_id', 'Package ID'],
-    ] as const
-  ).filter(([key]) => String(appMeta[key] || '').trim());
+  const appMetaRows = [
+    ['account', 'Account'],
+    ['company_name', 'Company name'],
+    ['mail_id', 'Mail Id'],
+    ['contact_number', 'Contact number'],
+    ['duns_number', 'DUNS Number'],
+    ['account_id', 'Account ID'],
+    ['play_store_transaction_id', 'Play store transaction ID'],
+    ['app_published_name', 'App published name'],
+    ['app_package_id', 'Package ID'],
+  ] as const;
+  const showAppForm = projectShowsAppForm(project);
+  const appPublishing = parseAppPublishingForm(project.app_publishing_form);
+  const clientId = project.client_id || project.client?.id || null;
 
   const toChip = (m: (typeof members)[number]): TeamMemberChip => ({
     id: m.user_id,
@@ -690,7 +873,10 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
 
   const statusLabel = getProjectStatusLabel(project.status);
   const isActiveClient = project.client_account_status !== 'inactive';
-  const deadlineReminder = getDeadlineTimerReminder(project.deadline_date, project.status);
+  const amc = projectIsAmc(project);
+  const deadlineReminder = getDeadlineTimerReminder(project.deadline_date, project.status, {
+    isAmc: amc,
+  });
 
   const history = project.timeline_history || [];
   const lastFor = (fieldKey: string) => {
@@ -700,45 +886,74 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
       : null;
   };
 
-  const timelineItems = [
-    { label: 'Start Date', value: formatProjectDateTime(project.start_date), fieldKey: 'start_date' },
+  const complianceRequired = isProjectComplianceRequired(project);
+  const schedulePhase: TimelineField[] = [
+    {
+      label: 'Start Date',
+      value: formatProjectDateTime(project.start_date),
+      fieldKey: 'start_date',
+      lastChange: lastFor('start_date'),
+    },
     {
       label: 'Deadline',
       value: formatProjectDateTime(project.deadline_date),
       fieldKey: 'deadline_date',
       deadlineHint: project.deadline_date ? deadlineReminder.label : undefined,
       deadlineTone: project.deadline_date ? deadlineReminder.tone : undefined,
-    },
-    { label: 'Expected Publish', value: formatProjectDateTime(project.expected_publish_date), fieldKey: 'expected_publish_date' },
-    { label: 'Testing Start', value: formatProjectDateTime(project.testing_start_date), fieldKey: 'testing_start_date' },
-    { label: 'Testing End', value: formatProjectDateTime(project.testing_end_date), fieldKey: 'testing_end_date' },
-    { label: 'Frontend Finish', value: formatProjectDateTime(project.frontend_finish_date), fieldKey: 'frontend_finish_date' },
-    { label: 'Backend Finish', value: formatProjectDateTime(project.backend_finish_date), fieldKey: 'backend_finish_date' },
-    ...(isProjectComplianceRequired(project)
-      ? [
-          {
-            label: 'Tester Compliance Complete',
-            value: formatProjectDateTime(project.tester_compliance_complete_date),
-            fieldKey: 'tester_compliance_complete_date',
-          },
-          {
-            label: 'Developer Compliance Complete',
-            value: formatProjectDateTime(project.developer_compliance_complete_date),
-            fieldKey: 'developer_compliance_complete_date',
-          },
-        ]
-      : []),
-    { label: 'Duration', value: `${duration} days` },
-    { label: 'Hours Needed', value: formatProjectHoursDisplay(project.estimated_hours) },
-    {
-      label: 'Developer Hours Taken',
-      value: formatProjectHoursDisplay(project.developer_hours_taken),
+      lastChange: lastFor('deadline_date'),
     },
     {
-      label: 'Tester Hours Taken',
-      value: formatProjectHoursDisplay(project.tester_hours_taken),
+      label: 'Expected Publish',
+      value: formatProjectDateTime(project.expected_publish_date),
+      fieldKey: 'expected_publish_date',
+      lastChange: lastFor('expected_publish_date'),
     },
   ];
+  const deliveryPhase: TimelineField[] = [
+    {
+      label: 'Testing Start',
+      value: formatProjectDateTime(project.testing_start_date),
+      fieldKey: 'testing_start_date',
+      lastChange: lastFor('testing_start_date'),
+    },
+    {
+      label: 'Testing End',
+      value: formatProjectDateTime(project.testing_end_date),
+      fieldKey: 'testing_end_date',
+      lastChange: lastFor('testing_end_date'),
+    },
+    {
+      label: 'Frontend Finish',
+      value: formatProjectDateTime(project.frontend_finish_date),
+      fieldKey: 'frontend_finish_date',
+      lastChange: lastFor('frontend_finish_date'),
+    },
+    {
+      label: 'Backend Finish',
+      value: formatProjectDateTime(project.backend_finish_date),
+      fieldKey: 'backend_finish_date',
+      lastChange: lastFor('backend_finish_date'),
+    },
+  ];
+  const compliancePhase: TimelineField[] = complianceRequired
+    ? [
+        {
+          label: 'Tester Compliance Complete',
+          value: formatProjectDateTime(project.tester_compliance_complete_date),
+          fieldKey: 'tester_compliance_complete_date',
+          lastChange: lastFor('tester_compliance_complete_date'),
+        },
+        {
+          label: 'Developer Compliance Complete',
+          value: formatProjectDateTime(project.developer_compliance_complete_date),
+          fieldKey: 'developer_compliance_complete_date',
+          lastChange: lastFor('developer_compliance_complete_date'),
+        },
+      ]
+    : [];
+  const timelineMilestones = [...schedulePhase, ...deliveryPhase, ...compliancePhase];
+  const milestonesSet = timelineMilestones.filter((item) => item.value !== 'Not set').length;
+  const latestTimelineUpdate = history[0] ?? null;
 
   const hoursNeededDisplay = formatProjectHoursDisplay(project.estimated_hours);
   const developerHoursDisplay = formatProjectHoursDisplay(project.developer_hours_taken);
@@ -746,49 +961,168 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
   const showDeveloperHours = developerHoursDisplay !== 'Not set';
   const testerHoursDisplay = formatProjectHoursDisplay(project.tester_hours_taken);
   const showTesterHours = testerHoursDisplay !== 'Not set';
-  const metricCols =
-    5 + (showHoursNeeded ? 1 : 0) + (showDeveloperHours ? 1 : 0) + (showTesterHours ? 1 : 0);
+
+  const domainFields = [
+    project.frontend_domain,
+    project.backend_domain,
+    project.vercel_domain,
+  ];
+  const storeUrlFields = [
+    project.app_url_ios,
+    project.testflight_url,
+    project.app_url_android,
+  ];
+  const repoFields = [
+    project.github_frontend,
+    project.github_backend,
+    project.github_app,
+  ];
+  const domainsFilled = domainFields.filter(isFilled).length;
+  const storeUrlsFilled = storeUrlFields.filter(isFilled).length;
+  const reposFilled = repoFields.filter(isFilled).length;
+  const platformsFilled = platforms.length;
+  const platformsTotal = PROJECT_PLATFORM_OPTIONS.length;
+
+  const categoryReadiness = categories.map((category) => {
+    const slots = CATEGORY_SLOT_VIEWS[category] || [];
+    const ready = slots.filter((slot) => {
+      const link = assetLinks[assetSlotLinkKey(slot.category, slot.folder, slot.slotKey)];
+      return hasValidAssetLink(link) || slotFilesFor(slot).length > 0;
+    }).length;
+    return {
+      category,
+      label: PROJECT_CATEGORY_OPTIONS.find((o) => o.value === category)?.label || category,
+      ready,
+      total: slots.length,
+    };
+  });
+  const assetsReady = categoryReadiness.reduce((sum, row) => sum + row.ready, 0);
+  const assetsTotal = categoryReadiness.reduce((sum, row) => sum + row.total, 0);
+
+  const deliveryGaps: string[] = [];
+  if (!isFilled(project.frontend_domain)) deliveryGaps.push('Frontend domain');
+  if (!isFilled(project.backend_domain)) deliveryGaps.push('Backend domain');
+  if (platformsFilled === 0) deliveryGaps.push('Target platforms');
+  if (reposFilled === 0) deliveryGaps.push('GitHub repos');
+  if (categories.length === 0) deliveryGaps.push('Project categories');
+  if (showAppForm && appPublishing.status !== 'submitted') {
+    deliveryGaps.push(
+      appPublishing.app_name?.trim()
+        ? 'App form not submitted'
+        : 'App publishing form'
+    );
+  }
+
+  const complianceSummary = project.compliance;
+  const complianceStageLabel = complianceSummary?.pipeline_stage
+    ? String(complianceSummary.pipeline_stage).replace(/_/g, ' ')
+    : null;
 
   return (
     <div className="space-y-4 sm:space-y-6">
-      {/* Key metrics strip */}
-      <div
-        className={cn(
-          'grid grid-cols-2 gap-2 sm:gap-3',
-          metricCols <= 5
-            ? 'xl:grid-cols-5'
-            : metricCols === 6
-              ? 'xl:grid-cols-6'
-              : metricCols === 7
-                ? 'xl:grid-cols-7'
-                : 'xl:grid-cols-8'
-        )}
-      >
-        <StatPill label="Duration" value={`${duration} days`} highlight />
-        {showHoursNeeded ? (
-          <StatPill label="Hours Needed" value={hoursNeededDisplay} highlight />
-        ) : null}
-        {showDeveloperHours ? (
-          <StatPill label="Dev Hours" value={developerHoursDisplay} highlight />
-        ) : null}
-        {showTesterHours ? (
-          <StatPill label="Tester Hours" value={testerHoursDisplay} highlight />
-        ) : null}
-        <StatusStatPill
-          label="Status"
-          status={project.status}
-          value={statusLabel}
-          completedAt={
-            project.completed_at ||
-            ((project.status === 'completed' || project.status === 'release_ready')
-              ? project.updated_at || project.created_at
-              : null)
-          }
-        />
-        <DeadlineStatPill deadline={project.deadline_date} status={project.status} />
-        <StatPill label="Created" value={formatProjectDate(project.created_at)} />
-        <StatPill label="Created By" value={createdByName || 'System'} />
-      </div>
+      {/* Schedule & effort — Ops-style detailed KPI cards */}
+      <section className="space-y-3">
+        <div className="flex items-center justify-between gap-3 px-0.5">
+          <h3 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+            Schedule & effort
+          </h3>
+        </div>
+        <div className="grid gap-3 sm:gap-4 min-w-0 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(11.5rem,1fr))]">
+          <OverviewDetailCard
+            title="Start"
+            value={formatProjectDate(project.start_date)}
+            hint={amc ? 'AMC / engagement start' : 'Project start date'}
+            icon={CalendarClock}
+            gradient="from-cyan-500 to-sky-600"
+            chip="from-cyan-50 to-sky-50 dark:from-cyan-950/30 dark:to-sky-950/30 border-cyan-200 dark:border-cyan-800"
+            valueClass="text-cyan-800 dark:text-cyan-200"
+          />
+          <OverviewDetailCard
+            title="Duration"
+            value={`${duration} days`}
+            hint="Start → deadline (or today)"
+            icon={Clock}
+            gradient="from-blue-500 to-indigo-600"
+            chip="from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-blue-200 dark:border-blue-800"
+            valueClass="text-blue-700 dark:text-blue-300"
+          />
+          {showHoursNeeded ? (
+            <OverviewDetailCard
+              title="Hours needed"
+              value={hoursNeededDisplay}
+              hint="Estimated project hours"
+              icon={Target}
+              gradient="from-violet-500 to-purple-600"
+              chip="from-violet-50 to-purple-50 dark:from-violet-950/30 dark:to-purple-950/30 border-violet-200 dark:border-violet-800"
+              valueClass="text-violet-700 dark:text-violet-300"
+            />
+          ) : null}
+          {showDeveloperHours ? (
+            <OverviewDetailCard
+              title="Dev hours"
+              value={developerHoursDisplay}
+              hint="Developer hours taken"
+              icon={Hourglass}
+              gradient="from-indigo-500 to-sky-600"
+              chip="from-indigo-50 to-sky-50 dark:from-indigo-950/30 dark:to-sky-950/30 border-indigo-200 dark:border-indigo-800"
+              valueClass="text-indigo-700 dark:text-indigo-300"
+            />
+          ) : null}
+          {showTesterHours ? (
+            <OverviewDetailCard
+              title="Tester hours"
+              value={testerHoursDisplay}
+              hint="Tester hours taken"
+              icon={Hourglass}
+              gradient="from-fuchsia-500 to-pink-600"
+              chip="from-fuchsia-50 to-pink-50 dark:from-fuchsia-950/30 dark:to-pink-950/30 border-fuchsia-200 dark:border-fuchsia-800"
+              valueClass="text-fuchsia-700 dark:text-fuchsia-300"
+            />
+          ) : null}
+          <StatusStatPill
+            status={project.status}
+            value={statusLabel}
+            completedAt={
+              project.completed_at ||
+              ((project.status === 'completed' || project.status === 'release_ready')
+                ? project.updated_at || project.created_at
+                : null)
+            }
+          />
+          <DeadlineStatPill
+            deadline={project.deadline_date}
+            status={project.status}
+            isAmc={amc}
+          />
+          <OverviewDetailCard
+            title="Expected publish"
+            value={formatProjectDate(project.expected_publish_date)}
+            hint={amc ? 'Renewal / publish target' : 'Target go-live date'}
+            icon={Rocket}
+            gradient="from-amber-500 to-orange-600"
+            chip="from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 border-amber-200 dark:border-amber-800"
+            valueClass="text-amber-800 dark:text-amber-200"
+          />
+          <OverviewDetailCard
+            title="Created"
+            value={formatProjectDate(project.created_at)}
+            hint="Project created date"
+            icon={Calendar}
+            gradient="from-slate-500 to-gray-700"
+            chip="from-slate-50 to-gray-50 dark:from-slate-950/30 dark:to-gray-950/30 border-slate-200 dark:border-slate-800"
+            valueClass="text-slate-700 dark:text-slate-200"
+          />
+          <OverviewDetailCard
+            title="Created by"
+            value={createdByName || 'System'}
+            hint="Project owner / creator"
+            icon={UserCircle}
+            gradient="from-emerald-500 to-teal-600"
+            chip="from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800"
+            valueClass="text-emerald-700 dark:text-emerald-300"
+          />
+        </div>
+      </section>
 
       {deadlineReminder.tone === 'overdue' && (
         <div className="rounded-xl border border-red-300/80 bg-gradient-to-r from-red-50/90 to-orange-50/70 px-4 py-3 dark:border-red-800/60 dark:from-red-950/40 dark:to-orange-950/30">
@@ -798,10 +1132,13 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
             </div>
             <div className="min-w-0">
               <p className="text-sm font-semibold text-red-800 dark:text-red-200">
-                Deadline delayed
+                {amc ? 'AMC agreement expired' : 'Deadline delayed'}
               </p>
               <p className="text-xs sm:text-sm text-red-700/90 dark:text-red-300/90 mt-0.5">
-                {deadlineReminder.label}. Review timeline and update stakeholders.
+                {deadlineReminder.label}.{' '}
+                {amc
+                  ? 'Renew the AMC end date — project stays Ongoing for bugs and updates.'
+                  : 'Review timeline and update stakeholders.'}
               </p>
             </div>
           </div>
@@ -817,7 +1154,38 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-6">
         <SectionShell title="Client Details" icon={Building2} accent="violet">
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4 sm:gap-5">
-            <DetailField label="Client" value={project.client_name} icon={Building2} />
+            <div className="min-w-0">
+              <p className="text-[10px] sm:text-xs font-medium text-muted-foreground mb-1">Client</p>
+              <div className="flex items-start gap-2 min-w-0">
+                <Building2
+                  className={cn(
+                    'h-3.5 w-3.5 sm:h-4 sm:w-4 mt-0.5 shrink-0',
+                    project.client_name?.trim()
+                      ? 'text-blue-500 dark:text-blue-400'
+                      : 'text-muted-foreground/50'
+                  )}
+                />
+                {clientId && project.client_name?.trim() ? (
+                  <Link
+                    to={`/${role}/clients/${clientId}`}
+                    className="text-sm font-medium text-blue-600 hover:underline dark:text-blue-400 break-words"
+                  >
+                    {project.client_name}
+                  </Link>
+                ) : (
+                  <p
+                    className={cn(
+                      'text-sm font-medium break-words',
+                      project.client_name?.trim()
+                        ? 'text-gray-900 dark:text-gray-100'
+                        : 'text-muted-foreground italic'
+                    )}
+                  >
+                    {project.client_name?.trim() || '—'}
+                  </p>
+                )}
+              </div>
+            </div>
             <DetailField
               label="Location"
               value={project.client_location}
@@ -934,21 +1302,94 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
           </div>
         </SectionShell>
 
-        <SectionShell title="Project Timeline" icon={Calendar} accent="blue">
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 sm:gap-5">
-            {timelineItems.map((item) => (
-              <TimelineItem
-                key={item.label}
-                label={item.label}
-                value={item.value}
-                deadlineHint={item.deadlineHint}
-                deadlineTone={item.deadlineTone}
-                lastChange={item.fieldKey ? lastFor(item.fieldKey) : null}
-              />
-            ))}
-          </div>
-          <div className="mt-5 sm:mt-6 border-t border-border/40 pt-4 sm:pt-5">
-            <ProjectTimelineChangeHistory history={history} />
+        <SectionShell
+          title="Project Timeline"
+          description="Milestones by phase — schedule, delivery, compliance, and who changed what"
+          icon={Calendar}
+          accent="blue"
+        >
+          <div className="space-y-5 min-w-0">
+            <div className="grid grid-cols-12 gap-3 sm:gap-4">
+              <div className="col-span-6 sm:col-span-3 rounded-2xl border border-sky-200/70 dark:border-sky-800/50 bg-sky-50/40 dark:bg-sky-950/20 p-3.5 sm:p-4 min-w-0">
+                <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-sky-800/80 dark:text-sky-200/80 font-medium">
+                  Duration
+                </p>
+                <p className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-sky-800 dark:text-sky-200">
+                  {duration}
+                  <span className="text-sm font-semibold ml-1">days</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-1">Start → deadline (or today)</p>
+              </div>
+              <div className="col-span-6 sm:col-span-3 rounded-2xl border border-amber-200/70 dark:border-amber-800/50 bg-amber-50/40 dark:bg-amber-950/20 p-3.5 sm:p-4 min-w-0">
+                <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-amber-800/80 dark:text-amber-200/80 font-medium">
+                  Deadline
+                </p>
+                <p className="text-sm sm:text-base font-bold mt-1.5 break-words text-amber-900 dark:text-amber-100">
+                  {formatProjectDate(project.deadline_date)}
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-1 line-clamp-2">
+                  {project.deadline_date ? deadlineReminder.label : 'No deadline set'}
+                </p>
+              </div>
+              <div className="col-span-6 sm:col-span-3 rounded-2xl border border-emerald-200/70 dark:border-emerald-800/50 bg-emerald-50/40 dark:bg-emerald-950/20 p-3.5 sm:p-4 min-w-0">
+                <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-emerald-800/80 dark:text-emerald-200/80 font-medium">
+                  Milestones set
+                </p>
+                <p className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-emerald-800 dark:text-emerald-200">
+                  {milestonesSet}
+                  <span className="text-sm font-semibold text-muted-foreground ml-1">
+                    / {timelineMilestones.length}
+                  </span>
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-1">Dates filled across phases</p>
+              </div>
+              <div className="col-span-6 sm:col-span-3 rounded-2xl border border-violet-200/70 dark:border-violet-800/50 bg-violet-50/40 dark:bg-violet-950/20 p-3.5 sm:p-4 min-w-0">
+                <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-violet-800/80 dark:text-violet-200/80 font-medium">
+                  Timeline updates
+                </p>
+                <p className="text-xl sm:text-2xl font-bold tabular-nums mt-1 text-violet-800 dark:text-violet-200">
+                  {history.length}
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-1 line-clamp-2">
+                  {latestTimelineUpdate
+                    ? `Latest: ${latestTimelineUpdate.field_label}`
+                    : 'No reschedules yet'}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-12 gap-3 sm:gap-4">
+              <div className={cn('col-span-12', complianceRequired ? 'lg:col-span-4' : 'lg:col-span-6')}>
+                <TimelinePhaseCard
+                  title="Schedule"
+                  hint="Start, deadline, and publish target"
+                  items={schedulePhase}
+                  tone="sky"
+                />
+              </div>
+              <div className={cn('col-span-12', complianceRequired ? 'lg:col-span-4' : 'lg:col-span-6')}>
+                <TimelinePhaseCard
+                  title="Delivery"
+                  hint="Testing window and build finish dates"
+                  items={deliveryPhase}
+                  tone="violet"
+                />
+              </div>
+              {complianceRequired ? (
+                <div className="col-span-12 lg:col-span-4">
+                  <TimelinePhaseCard
+                    title="Compliance"
+                    hint="Tester and developer compliance complete"
+                    items={compliancePhase}
+                    tone="emerald"
+                  />
+                </div>
+              ) : null}
+            </div>
+
+            <div className="border-t border-border/40 pt-4 sm:pt-5">
+              <ProjectTimelineChangeHistory history={history} />
+            </div>
           </div>
         </SectionShell>
       </div>
@@ -959,121 +1400,280 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
         </SectionShell>
       )}
 
-      <div className="grid grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-6">
-        <SectionShell
-          title="Domains & Deployment"
-          description="Frontend, backend, and hosting domains"
-          icon={Globe}
-          accent="blue"
-        >
-          <div className="flex flex-col gap-3">
-            <LinkOrText
-              label="Frontend Domain"
-              hint="Public web / SPA domain"
-              value={project.frontend_domain}
-              dotClass="from-sky-500 to-blue-600"
-            />
-            <LinkOrText
-              label="Backend Domain"
-              hint="API / server domain"
-              value={project.backend_domain}
-              dotClass="from-indigo-500 to-violet-600"
-            />
-            <LinkOrText
-              label="Vercel Domain"
-              hint="Vercel preview or production URL"
-              value={project.vercel_domain}
-              dotClass="from-zinc-500 to-slate-700"
-            />
-          </div>
-        </SectionShell>
-
-        <SectionShell
-          title="Platforms & App URLs"
-          description="Planning Web, iOS, Android — or both"
-          icon={Smartphone}
-          accent="violet"
-        >
-          <div className="flex flex-col gap-3">
-            <div className="rounded-xl border border-border/50 bg-muted/10 px-3 py-2.5 sm:px-3.5 sm:py-3">
-              <p className="text-[10px] sm:text-xs font-semibold text-foreground mb-2 flex items-center gap-1.5">
-                <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-600" />
-                Target Platforms
-              </p>
-              {platformLabels.length > 0 ? (
-                <div className="flex flex-wrap gap-2">
-                  {platformLabels.map((label) => (
-                    <Badge
-                      key={label}
-                      variant="secondary"
-                      className="rounded-lg border border-violet-200/70 bg-violet-50 text-violet-800 dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-200"
-                    >
-                      <CheckCircle2 className="h-3 w-3 mr-1" />
-                      {label}
-                    </Badge>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-sm text-muted-foreground italic">Not set</p>
+      <SectionShell
+        title="Delivery endpoints"
+        description="Domains, store URLs, repos, and readiness — everything ops needs in one glance"
+        icon={Globe}
+        accent="blue"
+        action={setupUpdateAction}
+      >
+        <div className="space-y-4 sm:space-y-5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge
+              variant="outline"
+              className={cn('rounded-xl text-xs font-semibold capitalize', projectStatusBadgeClass(project.status))}
+            >
+              {statusLabel}
+            </Badge>
+            {amc ? (
+              <Badge
+                variant="outline"
+                className="rounded-xl text-xs font-semibold border-cyan-200 bg-cyan-50 text-cyan-800 dark:border-cyan-800/50 dark:bg-cyan-950/40 dark:text-cyan-200"
+              >
+                AMC
+              </Badge>
+            ) : null}
+            <Badge
+              variant="outline"
+              className={cn(
+                'rounded-xl text-xs font-semibold',
+                complianceRequired
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-800/50 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  : 'border-border/60 bg-muted/40 text-muted-foreground'
               )}
+            >
+              <ShieldCheck className="h-3 w-3 mr-1" aria-hidden />
+              {complianceRequired
+                ? complianceStageLabel
+                  ? `CODO · ${complianceStageLabel}`
+                  : 'CODO required'
+                : 'CODO not required'}
+            </Badge>
+            {showAppForm ? (
+              <Badge
+                variant="outline"
+                className={cn(
+                  'rounded-xl text-xs font-semibold',
+                  appPublishing.status === 'submitted'
+                    ? 'border-violet-200 bg-violet-50 text-violet-800 dark:border-violet-800/50 dark:bg-violet-950/40 dark:text-violet-200'
+                    : 'border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-800/50 dark:bg-amber-950/40 dark:text-amber-200'
+                )}
+              >
+                App form · {appPublishing.status === 'submitted' ? 'Submitted' : 'Draft'}
+              </Badge>
+            ) : null}
+            {categoryLabels.length > 0 ? (
+              categoryLabels.map((label) => (
+                <Badge key={label} variant="secondary" className="rounded-xl text-xs font-medium">
+                  {label}
+                </Badge>
+              ))
+            ) : (
+              <Badge variant="outline" className="rounded-xl text-xs text-muted-foreground italic">
+                Categories not set
+              </Badge>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <OpsCoverageChip label="Domains" filled={domainsFilled} total={3} />
+            <OpsCoverageChip label="Platforms" filled={platformsFilled} total={platformsTotal} />
+            <OpsCoverageChip label="Store URLs" filled={storeUrlsFilled} total={3} />
+            <OpsCoverageChip label="Repos" filled={reposFilled} total={3} />
+            {assetsTotal > 0 ? (
+              <OpsCoverageChip label="Assets" filled={assetsReady} total={assetsTotal} />
+            ) : null}
+          </div>
+
+          {deliveryGaps.length > 0 ? (
+            <div className="rounded-xl border border-amber-200/70 bg-amber-50/50 px-3 py-2.5 dark:border-amber-800/40 dark:bg-amber-950/20">
+              <p className="text-[11px] sm:text-xs font-semibold text-amber-900 dark:text-amber-100">
+                Still needed for full delivery setup
+              </p>
+              <p className="text-[11px] sm:text-xs text-amber-800/90 dark:text-amber-200/90 mt-0.5 break-words">
+                {deliveryGaps.slice(0, 5).join(' · ')}
+                {deliveryGaps.length > 5 ? ` · +${deliveryGaps.length - 5} more` : ''}
+              </p>
             </div>
-            <LinkOrText
-              label="iOS App URL"
-              hint="App Store / deep link URL"
-              value={project.app_url_ios}
-              dotClass="from-blue-500 to-cyan-600"
-            />
-            <LinkOrText
-              label="TestFlight URL"
-              hint="https://testflight.apple.com/join/..."
-              value={project.testflight_url}
-              dotClass="from-sky-500 to-blue-600"
-            />
-            <LinkOrText
-              label="Android App URL"
-              hint="Play Store / APK / deep link URL"
-              value={project.app_url_android}
-              dotClass="from-emerald-500 to-green-600"
-            />
-          </div>
-        </SectionShell>
+          ) : (
+            <div className="rounded-xl border border-emerald-200/70 bg-emerald-50/50 px-3 py-2.5 dark:border-emerald-800/40 dark:bg-emerald-950/20">
+              <p className="text-[11px] sm:text-xs font-semibold text-emerald-900 dark:text-emerald-100 flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                Core delivery endpoints look complete
+              </p>
+            </div>
+          )}
 
-        <SectionShell
-          title="GitHub Repositories"
-          description="Separate repos for web frontend, backend, and app"
-          icon={Github}
-          accent="slate"
-        >
-          <div className="flex flex-col gap-3">
-            <LinkOrText
-              label="Web Frontend GitHub"
-              value={project.github_frontend}
-              dotClass="from-sky-500 to-blue-600"
-            />
-            <LinkOrText
-              label="Backend GitHub"
-              value={project.github_backend}
-              dotClass="from-indigo-500 to-violet-600"
-            />
-            <LinkOrText
-              label="App GitHub"
-              value={project.github_app}
-              dotClass="from-violet-500 to-fuchsia-600"
-            />
-          </div>
-        </SectionShell>
-      </div>
+          {showAppForm ? (
+            <div className="grid grid-cols-12 gap-2 sm:gap-3">
+              <div className="col-span-12 sm:col-span-4 rounded-xl border border-border/50 bg-muted/10 px-3 py-2.5 min-w-0">
+                <p className="text-[10px] font-semibold text-muted-foreground mb-0.5">App name</p>
+                <p
+                  className={cn(
+                    'text-sm font-medium break-words',
+                    appPublishing.app_name?.trim()
+                      ? 'text-foreground'
+                      : 'text-muted-foreground italic'
+                  )}
+                >
+                  {appPublishing.app_name?.trim() || 'Not set'}
+                </p>
+              </div>
+              <div className="col-span-12 sm:col-span-4 rounded-xl border border-border/50 bg-muted/10 px-3 py-2.5 min-w-0">
+                <p className="text-[10px] font-semibold text-muted-foreground mb-0.5">
+                  Publish platforms
+                </p>
+                <p
+                  className={cn(
+                    'text-sm font-medium capitalize break-words',
+                    appPublishing.publish_platforms
+                      ? 'text-foreground'
+                      : 'text-muted-foreground italic'
+                  )}
+                >
+                  {appPublishing.publish_platforms || 'Not set'}
+                </p>
+              </div>
+              <div className="col-span-12 sm:col-span-4 rounded-xl border border-border/50 bg-muted/10 px-3 py-2.5 min-w-0">
+                <p className="text-[10px] font-semibold text-muted-foreground mb-0.5">
+                  Reviewer access
+                </p>
+                <p className="text-sm font-medium text-foreground">
+                  {isFilled(appPublishing.login_url) || isFilled(appPublishing.demo_email)
+                    ? 'Credentials on file'
+                    : 'Not set'}
+                </p>
+              </div>
+            </div>
+          ) : null}
 
-      {categories.length > 0 ? (
-        <SectionShell
-          title="Category assets"
-          description="Type-specific links and files for selected categories"
-          icon={Layers}
-          accent="blue"
-          action={setupUpdateAction}
-        >
+          <div className="grid grid-cols-12 gap-3 sm:gap-4">
+            <OpsColumn
+              title="Domains & hosting"
+              hint="Public web, API, and Vercel URLs"
+              icon={Globe}
+              accentClass="from-blue-500 to-cyan-600"
+            >
+              <LinkOrText
+                label="Frontend Domain"
+                hint="Public web / SPA domain"
+                value={project.frontend_domain}
+                dotClass="from-sky-500 to-blue-600"
+              />
+              <LinkOrText
+                label="Backend Domain"
+                hint="API / server domain"
+                value={project.backend_domain}
+                dotClass="from-indigo-500 to-violet-600"
+              />
+              <LinkOrText
+                label="Vercel Domain"
+                hint="Vercel preview or production URL"
+                value={project.vercel_domain}
+                dotClass="from-zinc-500 to-slate-700"
+              />
+            </OpsColumn>
+
+            <OpsColumn
+              title="Platforms & store URLs"
+              hint="Target surfaces and install links"
+              icon={Smartphone}
+              accentClass="from-violet-500 to-purple-600"
+            >
+              <div className="rounded-xl border border-border/50 bg-muted/10 px-3 py-2.5 sm:px-3.5 sm:py-3">
+                <p className="text-[10px] sm:text-xs font-semibold text-foreground mb-2 flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-600" />
+                  Target Platforms
+                </p>
+                {platformLabels.length > 0 ? (
+                  <div className="flex flex-wrap gap-2">
+                    {platformLabels.map((label) => (
+                      <Badge
+                        key={label}
+                        variant="secondary"
+                        className="rounded-lg border border-violet-200/70 bg-violet-50 text-violet-800 dark:border-violet-800/60 dark:bg-violet-950/40 dark:text-violet-200"
+                      >
+                        <CheckCircle2 className="h-3 w-3 mr-1" />
+                        {label}
+                      </Badge>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-sm text-muted-foreground italic">Not set</p>
+                )}
+              </div>
+              <LinkOrText
+                label="iOS App URL"
+                hint="App Store / deep link URL"
+                value={project.app_url_ios}
+                dotClass="from-blue-500 to-cyan-600"
+              />
+              <LinkOrText
+                label="TestFlight URL"
+                hint="https://testflight.apple.com/join/..."
+                value={project.testflight_url}
+                dotClass="from-sky-500 to-blue-600"
+              />
+              <LinkOrText
+                label="Android App URL"
+                hint="Play Store / APK / deep link URL"
+                value={project.app_url_android}
+                dotClass="from-emerald-500 to-green-600"
+              />
+            </OpsColumn>
+
+            <OpsColumn
+              title="GitHub repositories"
+              hint="Frontend, backend, and native app repos"
+              icon={Github}
+              accentClass="from-slate-500 to-slate-700"
+            >
+              <LinkOrText
+                label="Web Frontend GitHub"
+                hint="SPA / hosting repository"
+                value={project.github_frontend}
+                dotClass="from-sky-500 to-blue-600"
+              />
+              <LinkOrText
+                label="Backend GitHub"
+                hint="API / services repository"
+                value={project.github_backend}
+                dotClass="from-indigo-500 to-violet-600"
+              />
+              <LinkOrText
+                label="App GitHub"
+                hint="iOS / Android repository"
+                value={project.github_app}
+                dotClass="from-violet-500 to-fuchsia-600"
+              />
+            </OpsColumn>
+          </div>
+        </div>
+      </SectionShell>
+
+      <SectionShell
+        title="Category assets"
+        description="Type-specific links, files, and publisher metadata for selected categories"
+        icon={Layers}
+        accent="blue"
+        action={setupUpdateAction}
+      >
+        {categories.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-gray-300/80 bg-gray-50/30 py-8 px-4 dark:border-gray-700 dark:bg-gray-800/20">
+            <Layers className="h-8 w-8 text-muted-foreground/40 mb-2" />
+            <p className="text-sm text-muted-foreground">No categories selected yet</p>
+            <p className="text-xs text-muted-foreground mt-1 text-center">
+              {canManageProjectSetup
+                ? 'Use Update to choose WEB / APP / SEO categories and attach slot assets'
+                : 'Categories and slot assets appear here once configured'}
+            </p>
+          </div>
+        ) : (
           <div className="flex flex-col gap-4 sm:gap-5">
-            {categories.includes('APP') && appMetaRows.length > 0 ? (
+            {categoryReadiness.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {categoryReadiness.map((row) => (
+                  <OpsCoverageChip
+                    key={row.category}
+                    label={row.label}
+                    filled={row.ready}
+                    total={row.total}
+                  />
+                ))}
+              </div>
+            ) : null}
+
+            {categories.includes('APP') ? (
               <div className="rounded-2xl border border-emerald-200/60 dark:border-emerald-800/40 bg-emerald-50/40 dark:bg-emerald-950/15 p-3 sm:p-4 space-y-3">
                 <div>
                   <h4 className="text-sm font-bold text-emerald-800 dark:text-emerald-200">
@@ -1083,20 +1683,28 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
                     Store listing and developer account metadata
                   </p>
                 </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
-                  {appMetaRows.map(([key, label]) => (
-                    <div
-                      key={key}
-                      className="rounded-xl border border-border/50 bg-background/70 px-3 py-2.5 min-w-0"
-                    >
-                      <p className="text-[10px] font-semibold text-muted-foreground mb-0.5">
-                        {label}
-                      </p>
-                      <p className="text-sm font-medium text-foreground break-all">
-                        {appMeta[key]}
-                      </p>
-                    </div>
-                  ))}
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-3">
+                  {appMetaRows.map(([key, label]) => {
+                    const value = String(appMeta[key] || '').trim();
+                    return (
+                      <div
+                        key={key}
+                        className="rounded-xl border border-border/50 bg-background/70 px-3 py-2.5 min-w-0"
+                      >
+                        <p className="text-[10px] font-semibold text-muted-foreground mb-0.5">
+                          {label}
+                        </p>
+                        <p
+                          className={cn(
+                            'text-sm font-medium break-all',
+                            value ? 'text-foreground' : 'text-muted-foreground italic'
+                          )}
+                        >
+                          {value || 'Not set'}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             ) : null}
@@ -1114,16 +1722,24 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
                       : category === 'SEO'
                         ? 'border-amber-200/60 dark:border-amber-800/40 bg-amber-50/40 dark:bg-amber-950/15'
                         : 'border-pink-200/60 dark:border-pink-800/40 bg-pink-50/40 dark:bg-pink-950/15';
+              const readiness = categoryReadiness.find((row) => row.category === category);
               return (
                 <div
                   key={category}
                   className={cn('rounded-2xl border p-3 sm:p-4 space-y-3', tone)}
                 >
-                  <div>
-                    <h4 className="text-sm font-bold text-foreground">{category} assets</h4>
-                    <p className="text-xs text-muted-foreground mt-0.5">
-                      Linked resources and uploaded files for this category
-                    </p>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-bold text-foreground">{category} assets</h4>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Linked resources and uploaded files for this category
+                      </p>
+                    </div>
+                    {readiness ? (
+                      <span className="text-[11px] font-semibold tabular-nums text-muted-foreground shrink-0">
+                        {readiness.ready}/{readiness.total} ready
+                      </span>
+                    ) : null}
                   </div>
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
                     {slots.map((slot) => (
@@ -1141,8 +1757,8 @@ export function ProjectInfoOverview({ project, createdByName }: ProjectInfoOverv
               );
             })}
           </div>
-        </SectionShell>
-      ) : null}
+        )}
+      </SectionShell>
 
       <SectionShell
         title="General attachments"

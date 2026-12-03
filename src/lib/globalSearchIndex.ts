@@ -10,6 +10,7 @@ export type SearchCategory =
   | "docs"
   | "sheets"
   | "help"
+  | "rules"
   | "other";
 
 export type SearchTab = "all" | SearchCategory;
@@ -24,6 +25,8 @@ export interface PageSearchEntry {
   excludeRoles?: string[];
   permission?: string;
   adminOnly?: boolean;
+  /** Hierarchy-sensitive modules — Super Admin only (regular Admins excluded). */
+  superAdminOnly?: boolean;
   /** BugUpdate / check-in / weekly report / leave: CODO workforce only (never client testers). */
   workforceOnly?: boolean;
   /** CODO Rules / Compliance / Cursor Tips: hidden from client testers; role/permission rules still apply. */
@@ -36,6 +39,8 @@ export interface SearchVisibilityContext {
   hasPermission: (key: string) => boolean;
   /** From isWorkforceUser(); defaults to "not a tester" when omitted. */
   isWorkforce?: boolean;
+  /** From isSuperAdminUser() / SUPER_ADMIN permission. */
+  isSuperAdmin?: boolean;
 }
 
 export interface SearchResult {
@@ -331,7 +336,7 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
   },
   {
     id: "page-common-codo",
-    label: "CODO Rules",
+    label: "BugRicer Rules",
     path: "/common-codo",
     keywords: [
       "codo",
@@ -460,7 +465,7 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
       "staff",
       "employees",
     ],
-    permission: "USERS_VIEW",
+    superAdminOnly: true,
     subtitle: "Administration",
   },
   {
@@ -498,15 +503,29 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
       "contact",
       "crm",
     ],
-    permission: "CLIENTS_VIEW",
+    superAdminOnly: true,
     subtitle: "Administration",
   },
   {
     id: "page-ot",
     label: "OT Requests",
     path: "/overtime-requests",
-    keywords: ["overtime", "ot", "requests", "extra hours", "approval", "ot requests"],
-    permission: "OVERTIME_MANAGE",
+    keywords: ["overtime", "ot", "requests", "extra hours", "approval", "ot requests", "fix hours", "add hours"],
+    superAdminOnly: true,
+    subtitle: "Attendance",
+  },
+  {
+    id: "page-official-leave",
+    label: "Official Leave",
+    path: "/official-leave",
+    keywords: [
+      "official leave",
+      "corporate leave",
+      "grant leave",
+      "company holiday",
+      "admin leave",
+    ],
+    superAdminOnly: true,
     subtitle: "Attendance",
   },
   {
@@ -603,7 +622,7 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
       "theme",
       "general",
     ],
-    permission: "SETTINGS_EDIT",
+    superAdminOnly: true,
     subtitle: "Administration",
   },
   {
@@ -626,7 +645,7 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
       "map",
       "office coords",
     ],
-    permission: "SETTINGS_EDIT",
+    superAdminOnly: true,
     subtitle: "Settings · General",
   },
   {
@@ -646,7 +665,7 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
       "custom print",
       "58mm",
     ],
-    permission: "SETTINGS_EDIT",
+    superAdminOnly: true,
     subtitle: "Settings · Printing",
   },
   {
@@ -654,10 +673,7 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
     label: "BugBackup",
     path: "/bugbackup",
     keywords: ["backup", "bugbackup", "restore", "database", "archive", "export"],
-    showWhen: (ctx) =>
-      ctx.role === "admin" ||
-      ctx.hasPermission("BACKUP_MANAGE") ||
-      ctx.hasPermission("SETTINGS_EDIT"),
+    superAdminOnly: true,
     subtitle: "Administration",
   },
   {
@@ -665,7 +681,7 @@ const PAGE_ENTRIES: PageSearchEntry[] = [
     label: "Recycle Bin",
     path: "/recycle-bin",
     keywords: ["recycle", "trash", "deleted", "restore", "purge", "bin", "soft delete"],
-    permission: "RECYCLE_BIN_VIEW",
+    superAdminOnly: true,
     subtitle: "Administration",
   },
 ];
@@ -718,6 +734,7 @@ export function isPageVisible(
   entry: PageSearchEntry,
   ctx: SearchVisibilityContext
 ): boolean {
+  if (entry.superAdminOnly && !ctx.isSuperAdmin) return false;
   if (entry.workforceOnly) {
     const isWorkforce = ctx.isWorkforce ?? ctx.role !== "tester";
     if (!isWorkforce) return false;
@@ -773,12 +790,14 @@ export function getVisiblePages(ctx: SearchVisibilityContext): SearchResult[] {
 
 export function getVisibleTabs(
   role: string,
-  _hasPermission: (key: string) => boolean
+  _hasPermission: (key: string) => boolean,
+  isSuperAdmin = false
 ): SearchTab[] {
-  const tabs: SearchTab[] = ["all", "pages", "help", "bugs", "fixes", "other"];
+  const tabs: SearchTab[] = ["all", "pages", "help", "rules", "bugs", "fixes", "other"];
 
-  if (role === "admin") {
-    tabs.splice(3, 0, "users", "clients");
+  // Why: Users / Clients search tabs mirror Super Admin–only CRM surfaces.
+  if (role === "admin" && isSuperAdmin) {
+    tabs.splice(4, 0, "users", "clients");
   }
 
   if (role !== "tester") {
@@ -792,6 +811,7 @@ export function getVisibleTabs(
 export const SEARCH_GROUP_LABELS: Record<SearchCategory, string> = {
   pages: "Pages",
   help: "Help",
+  rules: "BugRicer Rules",
   users: "Users",
   clients: "Clients",
   bugs: "Bugs",
@@ -801,11 +821,15 @@ export const SEARCH_GROUP_LABELS: Record<SearchCategory, string> = {
   other: "More",
 };
 
-export function getSearchCategoryOrder(role: string): SearchCategory[] {
-  if (role === "admin") {
+export function getSearchCategoryOrder(
+  role: string,
+  isSuperAdmin = false
+): SearchCategory[] {
+  if (role === "admin" && isSuperAdmin) {
     return [
       "pages",
       "help",
+      "rules",
       "users",
       "clients",
       "bugs",
@@ -815,43 +839,75 @@ export function getSearchCategoryOrder(role: string): SearchCategory[] {
       "other",
     ];
   }
-  if (role === "tester") {
-    return ["pages", "help", "bugs", "fixes", "other"];
+  if (role === "admin") {
+    return [
+      "pages",
+      "help",
+      "rules",
+      "bugs",
+      "fixes",
+      "docs",
+      "sheets",
+      "other",
+    ];
   }
-  return ["pages", "help", "bugs", "fixes", "docs", "sheets", "other"];
+  if (role === "tester") {
+    return ["pages", "help", "rules", "bugs", "fixes", "other"];
+  }
+  return ["pages", "help", "rules", "bugs", "fixes", "docs", "sheets", "other"];
+}
+
+/** Why: Detect rule-number / rule_key queries so empty hints and ranking stay expert. */
+export function looksLikeCodoRuleQuery(query: string): boolean {
+  const q = query.trim().toLowerCase();
+  if (!q) return false;
+  if (/^dev_rule_?\d+/i.test(q) || /^qa[_-]?(stress|rule)_?\d+/i.test(q)) return true;
+  if (/^rule\s*#?\s*\d+/i.test(q) || /^#?\d{1,3}$/.test(q)) return true;
+  if (/\brule\b/.test(q) && /\d+/.test(q)) return true;
+  return q.includes("codo") || q.includes("hard state") || q.includes("definition of done");
 }
 
 export function getSearchPlaceholder(role: string): string {
   if (role === "admin") {
-    return "Search employee ID, name, email, phone, job title…";
+    return "Search people, CODO rules, bugs, pages…";
   }
   if (role === "tester") {
     return "Search bugs, projects, CODO rules, help…";
   }
-  return "Search check-in, leave, bugs, projects, or keyword…";
+  return "Search check-in, leave, bugs, rules, or keyword…";
 }
 
 export function getSearchEmptyHint(role: string, hasQuery: boolean): string {
   if (hasQuery) {
     if (role === "admin") {
-      return "Try an employee ID (CODO-…), name, email, phone, or job title.";
+      return "Try a rule (e.g. rule 12 / dev_rule_12), employee ID (CODO-…), name, email, or page.";
     }
-    return "No matches for that search.";
+    return "Try a rule number (rule 12), bug title, project, or page name.";
   }
   if (role === "admin") {
-    return "Search people by employee ID, name, email, phone, department, or job title.";
+    return "People, BugRicer Rules, bugs, projects, docs — start typing to jump.";
   }
-  return "Try a name, email, phone, leave, attendance, or page.";
+  return "Try a name, leave, attendance, CODO rule, bug, or page.";
+}
+
+/** Query-aware empty copy — prefers rule guidance when the query looks like a CODO key. */
+export function getSearchEmptyHintForQuery(role: string, query: string): string {
+  const hasQuery = Boolean(query.trim());
+  if (!hasQuery) return getSearchEmptyHint(role, false);
+  if (looksLikeCodoRuleQuery(query)) {
+    return "No matching BugRicer Rule. Try “rule 12”, “dev_rule_12”, or part of the title.";
+  }
+  return getSearchEmptyHint(role, true);
 }
 
 export function getSearchHintChips(role: string): string[] {
   if (role === "admin") {
-    return ["Employee ID", "Name", "Email", "Phone", "Leave"];
+    return ["Employee ID", "Rule 12", "Name", "Email", "Leave"];
   }
   if (role === "tester") {
-    return ["Name", "Project", "Bug", "CODO", "Help"];
+    return ["Rule 12", "Project", "Bug", "CODO", "Help"];
   }
-  return ["Name", "Email", "Check-in", "Leave", "Bug"];
+  return ["Rule 12", "Check-in", "Leave", "Bug", "Help"];
 }
 
 type ProjectMembershipSource = {
@@ -890,6 +946,7 @@ export function tabLabel(tab: SearchTab): string {
     all: "All",
     pages: "Pages",
     help: "Help",
+    rules: "Rules",
     users: "Users",
     clients: "Clients",
     bugs: "Bugs",
@@ -899,6 +956,44 @@ export function tabLabel(tab: SearchTab): string {
     other: "Other",
   };
   return labels[tab];
+}
+
+/**
+ * Why: Global search must jump to a specific rule card via ?focus=rule_key
+ * (same deep-link CommonCodoRules already restores on load).
+ */
+export function buildCodoRuleSearchHref(role: string, ruleKey: string, phase?: string): string {
+  const params = new URLSearchParams();
+  params.set("focus", ruleKey);
+  if (phase) params.set("section", phase);
+  return buildRolePath(role, `/common-codo?${params.toString()}`);
+}
+
+/** Keywords so “rule 12”, “#12”, and “dev_rule_12” all hit the same card. */
+export function getCodoRuleSearchKeywords(rule: {
+  rule_key: string;
+  title: string;
+  subtitle?: string | null;
+  description?: string | null;
+  phase?: string;
+  sort_order?: number;
+}): string[] {
+  const key = String(rule.rule_key || "");
+  const numMatch = key.match(/(\d+)/);
+  const num = numMatch?.[1] ?? (rule.sort_order != null ? String(rule.sort_order) : "");
+  const phase = rule.phase || "";
+  return [
+    key,
+    rule.title,
+    rule.subtitle || "",
+    phase,
+    num ? `rule ${num}` : "",
+    num ? `rule${num}` : "",
+    num ? `#${num}` : "",
+    num ? `rule #${num}` : "",
+    // First ~280 chars of description for requirement text hits without bloating the index.
+    String(rule.description || "").slice(0, 280),
+  ].filter(Boolean);
 }
 
 /** Digits-only form of a phone/email query fragment for flexible matching. */

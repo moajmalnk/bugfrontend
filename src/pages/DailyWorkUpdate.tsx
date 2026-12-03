@@ -35,7 +35,12 @@ import { bugService } from '@/services/bugService';
 import { updateService } from '@/services/updateService';
 import { toLocalCalendarDateString } from '@/lib/dateUtils';
 import { extractApiErrorMessage } from '@/lib/apiError';
-import { assertDeviceClockMatchesServer, prefetchServerClock } from '@/lib/deviceClock';
+import {
+  assertDeviceClockMatchesServer,
+  CHECKIN_QUIET_HOURS_MESSAGE,
+  isCheckInQuietHoursIst,
+  prefetchServerClock,
+} from '@/lib/deviceClock';
 import {
   getCheckInPosition,
   OfficeLocationError,
@@ -350,6 +355,8 @@ export function DailyWorkFlowPanel({
     defaultTimeAllocation(todayYMD(), 0)
   );
   const [attendanceGate, setAttendanceGate] = useState<AttendanceStatus | null>(null);
+  /** Why: Tick so the Check-in button unlocks at 6:00 AM IST without a full reload. */
+  const [quietHoursTick, setQuietHoursTick] = useState(0);
   const [wfhRequestDialogOpen, setWfhRequestDialogOpen] = useState(false);
   const [wfhRequestNote, setWfhRequestNote] = useState('');
   const [wfhRequestSubmitting, setWfhRequestSubmitting] = useState(false);
@@ -383,7 +390,16 @@ export function DailyWorkFlowPanel({
     userOnboardingEnabled(currentUser) &&
     Number(currentUser?.onboarding_completed ?? 0) === 1 &&
     String(currentUser?.onboarding_verification_status || '').toLowerCase() === 'rejected';
-  const attendanceActionsBlocked = attendanceBlocked || verificationRejected;
+  const localQuietHoursBlocked = useMemo(
+    () => isCheckInQuietHoursIst(),
+    [quietHoursTick]
+  );
+  const checkInQuietHoursBlocked =
+    Boolean(attendanceGate?.checkin_window_blocked) || localQuietHoursBlocked;
+  const checkInQuietHoursMessage =
+    attendanceGate?.checkin_window_message || CHECKIN_QUIET_HOURS_MESSAGE;
+  const attendanceActionsBlocked =
+    attendanceBlocked || verificationRejected || checkInQuietHoursBlocked;
   const officeOnlyActive = Boolean(attendanceGate?.office_only);
   const allowWfhToday = Boolean(attendanceGate?.allow_wfh_today);
   /** Why: WFH choice only when Attendance exceptions grant it for today. */
@@ -682,6 +698,33 @@ export function DailyWorkFlowPanel({
       cancelled = true;
     };
   }, [currentUser?.id, serverToday]);
+
+  // Why: Quiet hours (12 AM–6 AM IST) must unlock at 6:00 without requiring a hard refresh.
+  useEffect(() => {
+    if (hasCheckedIn) return;
+    const id = window.setInterval(() => {
+      setQuietHoursTick((n) => n + 1);
+      if (!isCheckInQuietHoursIst() && attendanceGate?.checkin_window_blocked && currentUser?.id) {
+        void getAttendanceStatus(String(currentUser.id), serverToday || todayYMD())
+          .then(setAttendanceGate)
+          .catch(() => undefined);
+      }
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [
+    hasCheckedIn,
+    attendanceGate?.checkin_window_blocked,
+    currentUser?.id,
+    serverToday,
+  ]);
+
+  useEffect(() => {
+    if (checkInQuietHoursBlocked && isCheckInDialogOpen) {
+      setIsCheckInDialogOpen(false);
+      clearOfficeGeoState();
+      syncFlowAction(null);
+    }
+  }, [checkInQuietHoursBlocked, isCheckInDialogOpen, clearOfficeGeoState, syncFlowAction]);
 
   useEffect(() => {
     if (todaySubmissionComplete && !isEditing) {
@@ -1250,6 +1293,14 @@ export function DailyWorkFlowPanel({
       });
       return;
     }
+    if (checkInQuietHoursBlocked || isCheckInQuietHoursIst()) {
+      toast({
+        title: 'Check-in closed overnight',
+        description: checkInQuietHoursMessage,
+        variant: 'destructive',
+      });
+      return;
+    }
     clearOfficeGeoState();
     if (workModeLockedToOffice) {
       void selectWorkMode('office');
@@ -1379,6 +1430,14 @@ export function DailyWorkFlowPanel({
           title: 'Check-in blocked',
           description:
             'Your onboarding verification was rejected. Fix the issues on Profile, then wait for HR to re-verify.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      if (checkInQuietHoursBlocked || isCheckInQuietHoursIst()) {
+        toast({
+          title: 'Check-in closed overnight',
+          description: checkInQuietHoursMessage,
           variant: 'destructive',
         });
         return;
@@ -1518,6 +1577,8 @@ export function DailyWorkFlowPanel({
     currentUser?.id,
     onSaved,
     verificationRejected,
+    checkInQuietHoursBlocked,
+    checkInQuietHoursMessage,
   ]);
 
   function handleProjectToggle(projectId: string) {
@@ -2504,6 +2565,21 @@ export function DailyWorkFlowPanel({
                   .
                 </>
               ) : null}
+            </p>
+          </div>
+        </div>
+      ) : null}
+
+      {checkInQuietHoursBlocked && !hasCheckedIn && !attendanceBlocked ? (
+        <div className={`${alertBannerClass} border-slate-300/80 dark:border-slate-700/60 bg-slate-50/90 dark:bg-slate-950/40 text-slate-900 dark:text-slate-100`}>
+          <Clock className="h-4 w-4 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <p className="font-semibold">Check-in closed overnight</p>
+            <p className="text-xs mt-0.5 opacity-90">
+              {checkInQuietHoursMessage}
+              {attendanceGate?.checkin_window_opens_at_label
+                ? ` Opens at ${attendanceGate.checkin_window_opens_at_label}.`
+                : ' Opens at 6:00 AM IST.'}
             </p>
           </div>
         </div>

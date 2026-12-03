@@ -208,12 +208,14 @@ function SidebarAdminNav({
 export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
   const { currentUser } = useAuth();
   const location = useLocation();
-  const { hasPermission } = usePermissions(null);
+  const { hasPermission, isSuper } = usePermissions(null);
   const { setOpen: setSearchOpen } = useGlobalSearchModal();
   const role = getEffectiveRole(currentUser || {});
   const isCreator = role === "creator";
   // Why: Bridge legacy ENUM admin until all new permission keys are seeded/granted.
   const can = (key: string) => role === "admin" || hasPermission(key);
+  // Why: Hierarchy-sensitive modules — Super Admin flag or SUPER_ADMIN permission only.
+  const isSuperAdmin = isSuperAdminUser(currentUser) || isSuper();
   const isWorkforce = isWorkforceUser(currentUser);
   // Why: CODO testers keep BugUpdate / Weekly Report / Leave even before migration 115 seeds tester permissions.
   const isCodoTester = role === "tester" && isWorkforce;
@@ -330,14 +332,14 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
   const messagesInMain = showBugMessageInMainNav(role) || can("MESSAGING_VIEW");
   // Why: WhatsApp bulk tools are admin-only — hide from the developer portal.
   const showWhatsApp = can("MESSAGING_CREATE") && role === "admin";
-  const hasBackupManage = can("BACKUP_MANAGE") || can("SETTINGS_EDIT");
 
   const adminGroups: SidebarAdminGroup[] = [
     {
       id: "people",
       label: "People",
       items: [
-        ...visible(can("USERS_VIEW"), {
+        // Why: User directory + provisioning is Super Admin only from now on.
+        ...visible(isSuperAdmin, {
           id: "users",
           to: "/users",
           icon: <Users className="h-5 w-5" />,
@@ -345,7 +347,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
           badge: formatNavCount(navCounts.users),
           badgeTitle: `${navCounts.users} user${navCounts.users === 1 ? "" : "s"}`,
         }),
-        ...visible(can("CLIENTS_VIEW"), {
+        ...visible(isSuperAdmin, {
           id: "clients",
           to: "/clients",
           icon: <Building2 className="h-5 w-5" />,
@@ -373,7 +375,8 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
       id: "workforce",
       label: "Workforce",
       items: [
-        ...visible(can("OVERTIME_MANAGE"), {
+        // Why: OT review + add/fix hours are Super Admin; Leave requests stay for Admins.
+        ...visible(isSuperAdmin, {
           id: "ot",
           to: "/overtime-requests",
           icon: <Timer className="h-5 w-5" />,
@@ -389,7 +392,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
           badge: formatNavCount(navCounts.leave),
           badgeTitle: `${navCounts.leave} pending leave request${navCounts.leave === 1 ? "" : "s"}`,
         }),
-        ...visible(can("LEAVE_MANAGE"), {
+        ...visible(isSuperAdmin, {
           id: "official-leave",
           to: "/official-leave",
           icon: <CalendarRange className="h-5 w-5" />,
@@ -472,7 +475,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
           badgeTone: navCounts.assets > 0 ? "alert" : "default",
           badgeTitle: `${navCounts.assets} renewal${navCounts.assets === 1 ? "" : "s"} within 30 days`,
         }),
-        ...visible(can("SETTINGS_EDIT"), {
+        ...visible(isSuperAdmin, {
           id: "settings",
           to: "/settings",
           icon: <Settings className="h-5 w-5" />,
@@ -480,7 +483,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
           badge: formatNavCount(navCounts.settings),
           badgeTitle: `${navCounts.settings} setting${navCounts.settings === 1 ? "" : "s"}`,
         }),
-        ...visible(hasBackupManage, {
+        ...visible(isSuperAdmin, {
           id: "backup",
           to: "/bugbackup",
           icon: <Database className="h-5 w-5" />,
@@ -488,7 +491,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
           badge: formatNavCount(navCounts.backup),
           badgeTitle: `${navCounts.backup} backup${navCounts.backup === 1 ? "" : "s"}`,
         }),
-        ...visible(can("RECYCLE_BIN_VIEW"), {
+        ...visible(isSuperAdmin, {
           id: "recycle",
           to: "/recycle-bin",
           icon: <Trash2 className="h-5 w-5" />,
@@ -780,7 +783,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
               <NavLink
                 to="/common-codo"
                 icon={<ClipboardCheck className="h-5 w-5" />}
-                label="CODO Rules"
+                label="BugRicer Rules"
                 badge={formatNavCount(navCounts.codo)}
                 badgeTitle={`${navCounts.codo} rule${navCounts.codo === 1 ? "" : "s"}`}
               />

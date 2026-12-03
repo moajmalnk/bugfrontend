@@ -1,3 +1,4 @@
+import { CodoRuleIdePromptButton } from '@/components/codo/CodoRuleIdePromptButton';
 import { CopyTextButton } from '@/components/ui/CopyTextButton';
 import { getCodoRealWorldExample } from '@/lib/codo/codoRealWorldExamples';
 import type { CodoContentLang } from '@/lib/codo/codoContentLang';
@@ -22,6 +23,8 @@ type CodoRuleBodyProps = {
   className?: string;
   /** Hide the title row (useful inside compliance verify cards). */
   hideHeading?: boolean;
+  /** When false, parent renders Copy prompt (e.g. card action row). */
+  showIdePrompt?: boolean;
   /**
    * English / Malayalam / Both for requirement + real-world copy.
    * Defaults to Both so juniors always see both languages.
@@ -49,6 +52,7 @@ export function CodoRuleBody({
   description,
   className,
   hideHeading = false,
+  showIdePrompt = true,
   contentLang = 'both',
 }: CodoRuleBodyProps) {
   const { requirement, malayalam } = parseCodoRuleDescription(description);
@@ -72,18 +76,46 @@ export function CodoRuleBody({
         .join('\n\n')
     : '';
 
+  const idePrompt = (
+    <CodoRuleIdePromptButton
+      rule={{
+        ruleKey,
+        title,
+        subtitle,
+        description,
+      }}
+    />
+  );
+
   return (
     <div className={cn('space-y-3 min-w-0', className)}>
       {!hideHeading ? (
+        <div className="space-y-2.5 min-w-0">
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-sky-500">
+              <span className="text-[10px] leading-none">◆</span>
+            </span>
+            <h3 className="text-base sm:text-lg font-semibold text-foreground leading-snug break-words">
+              {heading}
+            </h3>
+            <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+              {ruleKey}
+            </span>
+          </div>
+          {showIdePrompt ? (
+            <div className="flex flex-wrap items-center gap-2 pl-0 sm:pl-7">
+              {idePrompt}
+              <span className="text-[11px] text-muted-foreground">
+                Cursor / Antigravity / any IDE
+              </span>
+            </div>
+          ) : null}
+        </div>
+      ) : showIdePrompt ? (
         <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center text-sky-500">
-            <span className="text-[10px] leading-none">◆</span>
-          </span>
-          <h3 className="text-base sm:text-lg font-semibold text-foreground leading-snug break-words">
-            {heading}
-          </h3>
-          <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
-            {ruleKey}
+          {idePrompt}
+          <span className="text-[11px] text-muted-foreground">
+            Cursor / Antigravity / any IDE
           </span>
         </div>
       ) : null}

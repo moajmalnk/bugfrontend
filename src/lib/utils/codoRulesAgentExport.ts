@@ -34,18 +34,18 @@ export const CODO_AGENT_EXPORT_FORMATS: CodoAgentExportFormat[] = [
     shortName: 'Cursor',
     description:
       'Project rule (.mdc) that Cursor Agent loads automatically on every chat.',
-    filename: 'bugricer-codo.mdc',
+    filename: 'bugricer-rules.mdc',
     fileExtension: '.mdc',
     mimeType: 'text/plain;charset=utf-8',
-    targetPath: '.cursor/rules/bugricer-codo.mdc',
+    targetPath: '.cursor/rules/bugricer-rules.mdc',
     installHint: 'Text rule file — save under .cursor/rules/ in your repo. Editor setup lives in the IDE setup kit below.',
     usageSteps: [
-      'Click **Download .mdc** (or **Copy**) to export your selected CODO rules.',
+      'Click **Download .mdc** (or **Copy**) to export your selected BugRicer Rules.',
       'In your project repository, create the folder `.cursor/rules/` if it does not exist.',
-      'Save the file as `bugricer-codo.mdc` inside `.cursor/rules/`.',
+      'Save the file as `bugricer-rules.mdc` inside `.cursor/rules/`.',
       'Open the project in **Cursor** — rules with `alwaysApply: true` load automatically for Agent.',
       'Optional: open **Cursor Settings → Rules** to confirm the rule appears and is enabled.',
-      'Commit `.cursor/rules/bugricer-codo.mdc`, then follow the **IDE setup kit** below so errors and git changes show on startup.',
+      'Commit `.cursor/rules/bugricer-rules.mdc`, then follow the **IDE setup kit** below so errors and git changes show on startup.',
     ],
     accent: 'from-violet-500 to-fuchsia-600',
   },
@@ -61,7 +61,7 @@ export const CODO_AGENT_EXPORT_FORMATS: CodoAgentExportFormat[] = [
     targetPath: 'docs/ANTIGRAVITY_RULES.md',
     installHint: 'Markdown text file — add to your Antigravity agent workspace. Editor setup lives in the IDE setup kit below.',
     usageSteps: [
-      'Click **Download .md** (or **Copy**) to export your selected CODO rules.',
+      'Click **Download .md** (or **Copy**) to export your selected BugRicer Rules.',
       'Open your **Antigravity** agent workspace or project folder.',
       'Save the file as `ANTIGRAVITY_RULES.md` in your agent rules folder or `docs/` directory.',
       'In Antigravity, point the agent to this file as persistent project instructions (workspace rules).',
@@ -81,12 +81,12 @@ export const CODO_AGENT_EXPORT_FORMATS: CodoAgentExportFormat[] = [
     targetPath: 'AI_GUIDELINES.md (project root)',
     installHint: 'Markdown text file — attach to Studio Gemini or JetBrains AI context.',
     usageSteps: [
-      'Click **Download .md** (or **Copy**) to export your selected CODO rules.',
+      'Click **Download .md** (or **Copy**) to export your selected BugRicer Rules.',
       'Place `AI_GUIDELINES.md` at the **root of your Android / Kotlin project**.',
       'In **Android Studio**: open **Settings → Tools → Gemini** (or JetBrains AI) and add this file to project AI context / guidelines.',
       'For **JetBrains AI Assistant**: use **Settings → Tools → AI Assistant → Project Guidelines** and reference the file.',
       'Restart or reopen the IDE chat panel so Gemini picks up the new guidelines.',
-      'Commit the file so mobile developers share the same CODO standards.',
+      'Commit the file so mobile developers share the same BugRicer Rules.',
     ],
     accent: 'from-emerald-500 to-teal-600',
   },
@@ -101,12 +101,12 @@ export const CODO_AGENT_EXPORT_FORMATS: CodoAgentExportFormat[] = [
     targetPath: 'AGENTS.md (repository root)',
     installHint: 'Markdown text file — works with Claude Code, Codex, Windsurf, Copilot.',
     usageSteps: [
-      'Click **Download .md** (or **Copy**) to export your selected CODO rules.',
+      'Click **Download .md** (or **Copy**) to export your selected BugRicer Rules.',
       'Save the file as `AGENTS.md` at the **root of your git repository**.',
       'Most coding agents (Claude Code, Codex, Windsurf, Copilot) auto-read `AGENTS.md` on startup.',
       'For **Claude Code**, you may also copy or symlink the same content to `CLAUDE.md`.',
       'For **GitHub Copilot**, ensure the file is committed so workspace context includes it.',
-      'Update and re-export whenever CODO rules change in BugRicer.',
+      'Update and re-export whenever BugRicer Rules change in BugRicer.',
     ],
     accent: 'from-cyan-500 to-blue-600',
   },
@@ -229,29 +229,29 @@ export function buildCodoAgentExportContent(
 ): string {
   const sections = `${buildCodoStandardMarkdown()}\n${buildMarkdownSections(rules)}`;
   const count = rules.length;
-  const headerMeta = `Generated from BugRicer Common CODO · ${count} rule${count === 1 ? '' : 's'} · ${stamp()}`;
+  const headerMeta = `Generated from BugRicer Rules · ${count} rule${count === 1 ? '' : 's'} · ${stamp()}`;
 
   switch (formatId) {
     case 'cursor':
       return `---
-description: BugRicer Common CODO engineering and QA rules (dev_rule_1–87, QA stress matrix, Definition of Done)
+description: BugRicer Rules — engineering and QA standards (dev_rule_1–87, QA stress matrix, Definition of Done)
 alwaysApply: true
 ---
 
-# BugRicer CODO Rules (Cursor)
+# BugRicer Rules (Cursor)
 
 ${headerMeta}
 
-Follow these rules when writing, reviewing, or testing code in this repository. Prefer these CODO standards over generic defaults. When a rule includes Bad/Good examples, match the Good pattern.
+Follow these rules when writing, reviewing, or testing code in this repository. Prefer these BugRicer Rules over generic defaults. When a rule includes Bad/Good examples, match the Good pattern.
 
 ${sections}`;
 
     case 'antigravity':
-      return `# Antigravity Agent Rules — BugRicer CODO
+      return `# Antigravity Agent Rules — BugRicer Rules
 
 ${headerMeta}
 
-You are assisting on the BugRicer codebase. Treat the following Common CODO rules as mandatory project policy. Match Good examples; avoid Bad patterns.
+You are assisting on the BugRicer codebase. Treat the following BugRicer Rules as mandatory project policy. Match Good examples; avoid Bad patterns.
 
 ${sections}
 
@@ -261,22 +261,22 @@ End of Antigravity rule pack.
 `;
 
     case 'android-studio':
-      return `# Android Studio / Gemini AI Guidelines — BugRicer CODO
+      return `# Android Studio / Gemini AI Guidelines — BugRicer Rules
 
 ${headerMeta}
 
-Use these Common CODO rules as persistent project instructions for Android Studio Gemini, JetBrains AI Assistant, and related IDE agents.
+Use these BugRicer Rules as persistent project instructions for Android Studio Gemini, JetBrains AI Assistant, and related IDE agents.
 
 ${sections}
 `;
 
     case 'generic':
     default:
-      return `# AGENTS.md — BugRicer Common CODO
+      return `# AGENTS.md — BugRicer Rules
 
 ${headerMeta}
 
-These instructions apply to any agentic coding system (Claude Code, Codex, Cursor, Windsurf, Copilot, Gemini, etc.). Prefer repository conventions and these CODO rules over generic defaults.
+These instructions apply to any agentic coding system (Claude Code, Codex, Cursor, Windsurf, Copilot, Gemini, etc.). Prefer repository conventions and these BugRicer Rules over generic defaults.
 
 ${sections}
 `;

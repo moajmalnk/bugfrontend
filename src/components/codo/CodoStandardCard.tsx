@@ -28,7 +28,7 @@ export function CodoStandardCard() {
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-base sm:text-lg font-semibold text-foreground">
-                    CODO Standard
+                    BugRicer Standard
                   </span>
                   <span className="block text-xs sm:text-sm font-normal text-muted-foreground">
                     Quality principle, mandatory testing flow and Definition of Done

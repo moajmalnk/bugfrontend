@@ -75,6 +75,11 @@ export type AttendanceStatus = {
   checkin_cutoff?: string;
   checkin_cutoff_enabled?: boolean;
   checkin_cutoff_label?: string;
+  /** True when server IST time is between 12:00 AM and 6:00 AM */
+  checkin_window_blocked?: boolean;
+  checkin_window_opens_at?: string;
+  checkin_window_opens_at_label?: string;
+  checkin_window_message?: string | null;
   is_sunday?: boolean;
   late_count?: number;
   late_limit?: number;

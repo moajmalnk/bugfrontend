@@ -17,7 +17,7 @@ const FEATURES: Array<{
 }> = [
   {
     feature: "codo",
-    label: "CODO Rules",
+    label: "BugRicer Rules",
     hint: "Engineering standards for their role.",
     icon: ClipboardCheck,
   },

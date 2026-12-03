@@ -317,7 +317,7 @@ export const adminOperationsArticles: HelpArticle[] = [
   {
     id: "codo-rules-guide",
     categoryId: "collaboration",
-    title: "CODO Rules — Team Standards",
+    title: "BugRicer Rules — Team Standards",
     description: "Read, acknowledge, and export the CODO coding and QA standards.",
     roles: ["all"],
     permissionKey: "CODO_VIEW",
@@ -331,7 +331,7 @@ export const adminOperationsArticles: HelpArticle[] = [
         blocks: [
           {
             type: "paragraph",
-            text: "CODO Rules is the shared rulebook. Tabs split the rules by phase: Developer, Tester / QA, and Project. Users with analytics access also see Analytics, and everyone sees Export.",
+            text: "BugRicer Rules is the shared rulebook. Tabs split the rules by phase: Developer, Tester / QA, and Project. Users with analytics access also see Analytics, and everyone sees Export.",
           },
         ],
       },

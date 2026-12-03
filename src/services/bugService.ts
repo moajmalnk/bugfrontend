@@ -234,6 +234,8 @@ export const bugService = {
     rejected: number;
     duplicate: number;
     open: number;
+    /** Bugs filed in the period (created_at), or lifetime total when no range. */
+    raised: number;
     resolved: number;
     total: number;
     open_priority: { high: number; medium: number; low: number };
@@ -262,6 +264,7 @@ export const bugService = {
         rejected: number;
         duplicate: number;
         open: number;
+        raised?: number;
         resolved: number;
         total: number;
         open_priority: { high: number; medium: number; low: number };
@@ -277,7 +280,11 @@ export const bugService = {
       message?: string;
     }>(`/bugs/dashboardStats.php${qs ? `?${qs}` : ""}`);
     if (response.data.success && response.data.data) {
-      return response.data.data;
+      const payload = response.data.data;
+      return {
+        ...payload,
+        raised: payload.raised ?? payload.total ?? 0,
+      };
     }
     throw new Error(response.data.message || "Failed to load dashboard bug stats");
   },

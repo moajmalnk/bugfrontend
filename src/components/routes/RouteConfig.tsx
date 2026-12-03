@@ -11,10 +11,11 @@ import { HelpSupportRoute, HelpArticleRoute } from "@/pages/help/HelpRoutes";
 import { WhatsNewRoute } from "@/pages/whats-new/WhatsNewRoute";
 import { getEffectiveRole } from "@/lib/utils";
 import { WorkforceRoute } from "@/components/routes/WorkforceRoute";
+import { SuperAdminRoute } from "@/components/routes/SuperAdminRoute";
 
 const APP_ROLES = new Set(["admin", "developer", "tester", "user", "creator"]);
 const CODO_STANDARDS_DENIED =
-  "CODO Rules, Compliance and Cursor Tips are for the CODO team only.";
+  "BugRicer Rules, Compliance and Cursor Tips are for the CODO team only.";
 
 /**
  * Why: Role-prefixed routes must exist while logged out so ProtectedRoute can
@@ -479,19 +480,27 @@ const RouteConfig = () => {
           <Route path="bugs/:bugId/edit" element={<EditBug />} />
           <Route path="bugs/:bugId" element={<BugDetails />} />
           <Route path="activity" element={<Activity />} />
-          <Route path="users" element={<Users />} />
-          <Route path="users/:userId" element={<UserDetails />} />
-          <Route path="clients" element={<Clients />} />
-          <Route path="clients/new" element={<ClientFormPage />} />
-          <Route path="clients/:clientId/edit" element={<ClientFormPage />} />
-          <Route path="clients/:clientId" element={<ClientDetails />} />
-          <Route path="users/:userId/add-hours" element={<AdminAddWorkHours />} />
+          {/* Why: Ops dashboard deep-links work-stats for regular Admins; Users CRM is Super Admin. */}
           <Route path="users/:userId/work-stats/:periodStart" element={<UserWorkStatsPeriod />} />
-          <Route path="users/:userId/permissions" element={<UserPermissions />} />
+          <Route element={<SuperAdminRoute />}>
+            <Route path="users" element={<Users />} />
+            <Route path="users/:userId" element={<UserDetails />} />
+            <Route path="users/:userId/add-hours" element={<AdminAddWorkHours />} />
+            <Route path="users/:userId/permissions" element={<UserPermissions />} />
+            <Route path="clients" element={<Clients />} />
+            <Route path="clients/new" element={<ClientFormPage />} />
+            <Route path="clients/:clientId/edit" element={<ClientFormPage />} />
+            <Route path="clients/:clientId" element={<ClientDetails />} />
+            <Route path="settings" element={<Settings />} />
+            <Route path="bugbackup" element={<BugBackup />} />
+            <Route path="recycle-bin" element={<AdminRecycleBin />} />
+            <Route path="overtime-requests/:userId/add-hours" element={<AdminAddWorkHours />} />
+            <Route path="overtime-requests/:userId" element={<AdminOvertimeUserDetail />} />
+            <Route path="overtime-requests" element={<AdminOvertimeRequests />} />
+            <Route path="official-leave/batch" element={<AdminOfficialLeaveBatch />} />
+            <Route path="official-leave" element={<AdminOfficialLeave />} />
+          </Route>
           <Route path="fixes" element={<Fixes />} />
-          <Route path="settings" element={<Settings />} />
-          <Route path="bugbackup" element={<BugBackup />} />
-          <Route path="recycle-bin" element={<AdminRecycleBin />} />
           <Route path="bug-recruitment" element={<BugRecruitment />} />
           <Route path="bugcreative" element={<BugCreative />} />
           <Route path="bugassets/domains/:domainId" element={<BugAssetDomainDetail />} />
@@ -518,13 +527,8 @@ const RouteConfig = () => {
             <Route path="daily-work-update" element={<DailyWorkUpdate />} />
             <Route path="leave" element={<LeaveRequests />} />
           </Route>
-          <Route path="overtime-requests/:userId/add-hours" element={<AdminAddWorkHours />} />
-          <Route path="overtime-requests/:userId" element={<AdminOvertimeUserDetail />} />
-          <Route path="overtime-requests" element={<AdminOvertimeRequests />} />
           <Route path="leave-requests/:userId" element={<AdminLeaveUserDetail />} />
           <Route path="leave-requests" element={<AdminLeaveRequests />} />
-          <Route path="official-leave/batch" element={<AdminOfficialLeaveBatch />} />
-          <Route path="official-leave" element={<AdminOfficialLeave />} />
           <Route path="attendance-exceptions/:userId" element={<AdminAttendanceExceptionUserDetail />} />
           <Route path="attendance-exceptions" element={<AdminAttendanceExceptions />} />
           <Route path="feedback-stats" element={<FeedbackStats />} />

@@ -46,6 +46,20 @@ export function NewProjectDialog({ onSubmit }: NewProjectDialogProps) {
     setIsActive(checked);
   };
 
+  /** Why: Hard State Reset — cancel/unmount must clear fields so the next create never inherits prior values. */
+  const resetForm = () => {
+    setName("");
+    setDescription("");
+    setIsActive(true);
+    setError(null);
+    setIsLoading(false);
+  };
+
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open);
+    if (!open) resetForm();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsLoading(true);
@@ -61,10 +75,7 @@ export function NewProjectDialog({ onSubmit }: NewProjectDialogProps) {
     try {
       const success = await onSubmit({ name, description });
       if (success) {
-        setIsOpen(false);
-        setName("");
-        setDescription("");
-        setIsActive(true);
+        handleOpenChange(false);
       }
     } catch (err) {
       // console.error('Error creating project:', err);
@@ -80,7 +91,7 @@ export function NewProjectDialog({ onSubmit }: NewProjectDialogProps) {
   }
 
   return (
-    <Dialog open={isOpen} onOpenChange={setIsOpen}>
+    <Dialog open={isOpen} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <Button
           data-dialog-trigger="new-project"
@@ -137,7 +148,7 @@ export function NewProjectDialog({ onSubmit }: NewProjectDialogProps) {
             <Button
               type="button"
               variant="outline"
-              onClick={() => setIsOpen(false)}
+              onClick={() => handleOpenChange(false)}
               disabled={isLoading}
             >
               Cancel

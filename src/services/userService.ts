@@ -277,6 +277,21 @@ export interface UserActivitySnapshot {
   };
 }
 
+/** One activate / deactivate event for a user account. */
+export interface UserAccountStatusHistoryEntry {
+  id: string;
+  user_id: string;
+  action: "activate" | "deactivate" | string;
+  previous_active: number | null;
+  next_active: number;
+  changed_by?: string | null;
+  changed_by_username?: string | null;
+  changed_by_avatar?: string | null;
+  changed_by_role?: string | null;
+  note?: string | null;
+  created_at: string;
+}
+
 export interface UserPortfolioStatusStep {
   status: string;
   from_status?: string | null;
@@ -543,11 +558,17 @@ class UserService {
       throw new Error(response.message || "Failed to fetch user");
     }
     const user = response.data;
+    const displayName =
+      (typeof user.name === "string" && user.name.trim()) ||
+      (typeof user.username === "string" && user.username.trim()) ||
+      "User";
     return {
       ...user,
+      name: displayName,
+      username: user.username || displayName,
       avatar: this.resolveUserAvatar(
         user.avatar,
-        user.name || user.username || "User",
+        displayName,
         user.role
       ),
       account_active:
@@ -566,6 +587,32 @@ class UserService {
       job_title: user.job_title ?? null,
       job_level: user.job_level ?? null,
       department: user.department ?? null,
+    };
+  }
+
+  /**
+   * Why: Activate/deactivate confirm UI needs an auditable who/when trail per user.
+   */
+  async getAccountStatusHistory(
+    userId: string,
+    limit = 100
+  ): Promise<{ user_id: string; history: UserAccountStatusHistoryEntry[] }> {
+    const params = new URLSearchParams({
+      id: userId,
+      limit: String(Math.max(1, Math.min(200, limit))),
+    });
+    const response = await this.fetchWithAuth(
+      `${this.baseUrl}/account_status_history.php?${params.toString()}`
+    );
+    if (!response.success || !response.data) {
+      throw new Error(response.message || "Failed to load account status history");
+    }
+    const history = Array.isArray(response.data.history)
+      ? (response.data.history as UserAccountStatusHistoryEntry[])
+      : [];
+    return {
+      user_id: String(response.data.user_id || userId),
+      history,
     };
   }
 

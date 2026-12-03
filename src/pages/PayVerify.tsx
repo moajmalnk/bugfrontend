@@ -100,6 +100,7 @@ import {
   isPayVerifyAccountActive,
   payVerifyPeriodHint,
   payVerifyPeriodState,
+  weeksReadyForEmployeeMonthVerify,
   seedPayVerifyRates,
   seedSeptemberAdjustments,
   setHourlyRate,
@@ -1472,6 +1473,18 @@ export default function PayVerify() {
             const monthCompletable = canVerifyMonthPeriod(monthPeriodStart, monthPeriodEnd);
             const monthPeriodState = payVerifyPeriodState(monthPeriodStart, monthPeriodEnd);
             const monthPeriodHint = payVerifyPeriodHint(monthPeriodState, monthPeriodEnd);
+            const weeksForMonth = weeksReadyForEmployeeMonthVerify(entry.weeks);
+            const employeeMonthReady =
+              monthCompletable && (isAdmin || weeksForMonth.ready);
+            const employeeMonthHint = !monthCompletable
+              ? monthPeriodHint
+              : isAdmin
+                ? 'Verify completed month hours'
+                : weeksForMonth.openCount > 0
+                  ? 'Wait until each week’s month days end, then User-verify every week'
+                  : weeksForMonth.pendingCount > 0
+                    ? `User-verify all weeks first (${weeksForMonth.pendingCount} pending)`
+                    : 'Verify completed month hours';
 
             return (
               <article
@@ -1599,7 +1612,9 @@ export default function PayVerify() {
                   {open && (
                     <div className="mt-3 flex flex-col gap-2">
                       {entry.weeks.map((week) => {
-                        const periodState = payVerifyPeriodState(week.week_start, week.week_end);
+                        const weekRangeStart = week.clip_start || week.week_start;
+                        const weekRangeEnd = week.clip_end || week.week_end;
+                        const periodState = payVerifyPeriodState(weekRangeStart, weekRangeEnd);
                         const weekCompletable = canVerifyWeekPeriod(week);
                         const needsCorrection =
                           week.employee_status === 'correction_needed' ||
@@ -1615,7 +1630,7 @@ export default function PayVerify() {
                           ? week.admin_status === 'correction_requested'
                             ? 'Admin requested a fix — re-verify after updating attendance'
                             : 'Flagged for correction — fix attendance, then re-verify'
-                          : payVerifyPeriodHint(periodState, week.week_end);
+                          : payVerifyPeriodHint(periodState, weekRangeEnd);
                         return (
                           <div
                             key={week.week_start}
@@ -1689,8 +1704,8 @@ export default function PayVerify() {
                               {!weekCompletable ? (
                                 <span className="col-span-12 text-[11px] text-muted-foreground">
                                   {periodState === 'upcoming'
-                                    ? 'Available after this week starts and ends'
-                                    : 'Verify after the week ends'}
+                                    ? 'Available after this week’s month days start and end'
+                                    : 'Verify after this week’s month days end'}
                                 </span>
                               ) : null}
                               {weekCompletable &&
@@ -1889,8 +1904,8 @@ export default function PayVerify() {
 
                 {/* Actions */}
                 <div className="flex flex-col gap-2 border-t border-gray-100 pt-3 dark:border-gray-800">
-                  {!monthCompletable && !monthLocked ? (
-                    <p className="text-[11px] text-muted-foreground">{monthPeriodHint}</p>
+                  {!employeeMonthReady && !monthLocked && (self || isAdmin) ? (
+                    <p className="text-[11px] text-muted-foreground">{employeeMonthHint}</p>
                   ) : null}
                   <div className="grid grid-cols-12 gap-2">
                   <Button
@@ -1911,12 +1926,8 @@ export default function PayVerify() {
                       <Button
                         type="button"
                         className="col-span-12 h-11 min-w-0 justify-center rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 px-3 text-white hover:from-emerald-700 hover:to-teal-700 @sm:col-span-6"
-                        disabled={busy || !monthCompletable}
-                        title={
-                          monthCompletable
-                            ? 'Verify completed month hours'
-                            : monthPeriodHint
-                        }
+                        disabled={busy || !employeeMonthReady}
+                        title={employeeMonthHint}
                         onClick={() => setNoteAction({ kind: 'emp-month', entry, status: 'verified' })}
                       >
                         <CheckCircle2 className="mr-1.5 h-4 w-4" />
@@ -2049,6 +2060,10 @@ export default function PayVerify() {
                   noteAction.status === 'verified' &&
                   isAdmin
                   ? `${noteAction.entry.user.name || noteAction.entry.user.username} · ${monthTitle(month)}. Unverified weeks in this month will be marked verified automatically.`
+                  : noteAction.kind === 'emp-month' &&
+                      noteAction.status === 'verified' &&
+                      !isAdmin
+                    ? `${noteAction.entry.user.name || noteAction.entry.user.username} · ${monthTitle(month)}. Confirm only after every week for this month is User-verified.`
                   : noteAction.kind === 'rate'
                     ? `${noteAction.entry.user.name || noteAction.entry.user.username} · manage hourly rate and hike timeline`
                     : noteAction.kind === 'emp-week' || noteAction.kind === 'admin-week'

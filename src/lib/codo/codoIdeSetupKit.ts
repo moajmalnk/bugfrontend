@@ -242,7 +242,7 @@ export const CODO_IDE_SETUP_STEPS: CodoIdeSetupStep[] = [
     title: 'Export CODO rules for your agent',
     summary: 'Download the rule file for the AI agent you use from the cards above.',
     actions: [
-      'Cursor → save `bugricer-codo.mdc` to `.cursor/rules/`.',
+      'Cursor → save `bugricer-rules.mdc` to `.cursor/rules/`.',
       'Antigravity / Android Studio / others → save the `.md` file at the path shown on its card.',
     ],
     passWhen: 'The rule file is inside the repo at the exact path shown on the card.',

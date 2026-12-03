@@ -42,7 +42,7 @@ export default function CodoAcknowledgementGate({
       storagePrefix="codo_ack_cleared"
       fetchPending={fetchPendingRules}
       acknowledge={acknowledgeCodoRule}
-      eyebrow="Common CODO"
+      eyebrow="BugRicer Rules"
       title="Acknowledge each rule"
       intro="Read the standard, then record your response. The dashboard opens after every required rule has a response."
       itemNoun="rule"

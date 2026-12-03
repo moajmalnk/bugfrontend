@@ -36,6 +36,7 @@ import {
   Clock,
   Code2,
   ExternalLink,
+  History,
   Key,
   Loader2,
   Lock,
@@ -136,13 +137,17 @@ export function UserDetailDialog({
   const [isLoading, setIsLoading] = useState(true);
   const [isGeneratingLink, setIsGeneratingLink] = useState(false);
   const [isAccountToggleLoading, setIsAccountToggleLoading] = useState(false);
-  const [accountConfirmMode, setAccountConfirmMode] = useState<
-    "activate" | "deactivate" | null
-  >(null);
+
+  const employeeDisplayName =
+    (user.name || "").trim() ||
+    (user.username || "").trim() ||
+    "This employee";
 
   const isAccountDeactivated = user.account_active === 0;
   const canAdminManageAccount =
     loggedInUserRole === "admin" && currentUser?.id !== user.id;
+  const canViewAccountHistory =
+    loggedInUserRole === "admin" || hasPermission("USERS_EDIT");
   const actorIsSuperAdmin = isSuperAdminUser(currentUser);
   const targetIsSuperAdmin = isSuperAdminUser(user);
   // Why: Impersonation is Super Admin only — regular Admins never see the option.
@@ -572,12 +577,12 @@ export function UserDetailDialog({
                       disabled={isAccountToggleLoading}
                     />
                   </AlertDialogTrigger>
-                  <AlertDialogContent>
+                  <AlertDialogContent className="max-w-[400px] rounded-2xl">
                     <AlertDialogHeader>
                       <AlertDialogTitle>Deactivate this account?</AlertDialogTitle>
                       <AlertDialogDescription className="space-y-2">
                         <span className="block">
-                          {user.name} will be signed out immediately, will not be able to sign in,
+                          {employeeDisplayName} will be signed out immediately, will not be able to sign in,
                           and all their data on the platform will stay intact.
                         </span>
                         <span className="block text-muted-foreground">
@@ -586,10 +591,26 @@ export function UserDetailDialog({
                         </span>
                       </AlertDialogDescription>
                     </AlertDialogHeader>
+                    {canViewAccountHistory ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10 w-full rounded-xl inline-flex items-center justify-center gap-2"
+                        onClick={() => {
+                          onOpenChange(false);
+                          navigate(
+                            `/${loggedInUserRole}/users/${user.id}?account=history`
+                          );
+                        }}
+                      >
+                        <History className="h-4 w-4 shrink-0" />
+                        View status history
+                      </Button>
+                    ) : null}
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
                       <AlertDialogAction
-                        className="bg-amber-600 text-white hover:bg-amber-700"
+                        className="rounded-xl bg-amber-600 text-white hover:bg-amber-700"
                         onClick={() => void handleSetAccountActive(false)}
                       >
                         Deactivate account
@@ -609,18 +630,34 @@ export function UserDetailDialog({
                       disabled={isAccountToggleLoading}
                     />
                   </AlertDialogTrigger>
-                  <AlertDialogContent>
+                  <AlertDialogContent className="max-w-[400px] rounded-2xl">
                     <AlertDialogHeader>
                       <AlertDialogTitle>Reactivate this account?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        {user.name} will be allowed to sign in again. No data was removed while
+                        {employeeDisplayName} will be allowed to sign in again. No data was removed while
                         the account was deactivated.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
+                    {canViewAccountHistory ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10 w-full rounded-xl inline-flex items-center justify-center gap-2"
+                        onClick={() => {
+                          onOpenChange(false);
+                          navigate(
+                            `/${loggedInUserRole}/users/${user.id}?account=history`
+                          );
+                        }}
+                      >
+                        <History className="h-4 w-4 shrink-0" />
+                        View status history
+                      </Button>
+                    ) : null}
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
                       <AlertDialogAction
-                        className="bg-emerald-600 text-white hover:bg-emerald-700"
+                        className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"
                         onClick={() => void handleSetAccountActive(true)}
                       >
                         Reactivate account
@@ -725,12 +762,12 @@ export function UserDetailDialog({
                       Deactivate
                     </Button>
                   </AlertDialogTrigger>
-                  <AlertDialogContent>
+                  <AlertDialogContent className="max-w-[400px] rounded-2xl">
                     <AlertDialogHeader>
                       <AlertDialogTitle>Deactivate this account?</AlertDialogTitle>
                       <AlertDialogDescription className="space-y-2">
                         <span className="block">
-                          {user.name} will be signed out immediately, will not be able to sign in,
+                          {employeeDisplayName} will be signed out immediately, will not be able to sign in,
                           and all their data on the platform will stay intact.
                         </span>
                         <span className="block text-muted-foreground">
@@ -739,10 +776,26 @@ export function UserDetailDialog({
                         </span>
                       </AlertDialogDescription>
                     </AlertDialogHeader>
+                    {canViewAccountHistory ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10 w-full rounded-xl inline-flex items-center justify-center gap-2"
+                        onClick={() => {
+                          onOpenChange(false);
+                          navigate(
+                            `/${loggedInUserRole}/users/${user.id}?account=history`
+                          );
+                        }}
+                      >
+                        <History className="h-4 w-4 shrink-0" />
+                        View status history
+                      </Button>
+                    ) : null}
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
                       <AlertDialogAction
-                        className="bg-amber-600 text-white hover:bg-amber-700"
+                        className="rounded-xl bg-amber-600 text-white hover:bg-amber-700"
                         onClick={() => void handleSetAccountActive(false)}
                       >
                         Deactivate account
@@ -768,18 +821,34 @@ export function UserDetailDialog({
                       Reactivate
                     </Button>
                   </AlertDialogTrigger>
-                  <AlertDialogContent>
+                  <AlertDialogContent className="max-w-[400px] rounded-2xl">
                     <AlertDialogHeader>
                       <AlertDialogTitle>Reactivate this account?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        {user.name} will be allowed to sign in again. No data was removed while
+                        {employeeDisplayName} will be allowed to sign in again. No data was removed while
                         the account was deactivated.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
+                    {canViewAccountHistory ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        className="h-10 w-full rounded-xl inline-flex items-center justify-center gap-2"
+                        onClick={() => {
+                          onOpenChange(false);
+                          navigate(
+                            `/${loggedInUserRole}/users/${user.id}?account=history`
+                          );
+                        }}
+                      >
+                        <History className="h-4 w-4 shrink-0" />
+                        View status history
+                      </Button>
+                    ) : null}
                     <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
                       <AlertDialogAction
-                        className="bg-emerald-600 text-white hover:bg-emerald-700"
+                        className="rounded-xl bg-emerald-600 text-white hover:bg-emerald-700"
                         onClick={() => void handleSetAccountActive(true)}
                       >
                         Reactivate account

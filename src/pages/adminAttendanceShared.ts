@@ -287,6 +287,24 @@ export function compareUsersByActivityThenHours(a: User, b: User): number {
   });
 }
 
+/**
+ * Why: Attendance People list = active accounts first, then deactivated;
+ * within each group keep presence / hours ordering.
+ */
+export function compareAttendancePeople(a: User, b: User): number {
+  const aActive = isAccountActive(a) ? 0 : 1;
+  const bActive = isAccountActive(b) ? 0 : 1;
+  if (aActive !== bActive) return aActive - bActive;
+  return compareUsersByActivityThenHours(a, b);
+}
+
+/** Role chips for attendance People — Developers, CODO Testers, Creators only. */
+export const ATTENDANCE_PEOPLE_ROLE_FILTER_OPTIONS = [
+  { value: 'developer', label: 'Developer' },
+  { value: 'tester', label: 'CODO Tester' },
+  { value: 'creator', label: 'Creator' },
+] as const;
+
 export function formatHoursShort(hours: number | undefined): string | null {
   const n = Number(hours ?? 0);
   if (!Number.isFinite(n) || n <= 0) return null;

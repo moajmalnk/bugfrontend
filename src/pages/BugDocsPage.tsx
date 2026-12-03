@@ -469,6 +469,21 @@ const BugDocsPage = () => {
     }
   };
 
+  /** Why: Hard State Reset — cancel/close must wipe create fields (mirror BugSheets). */
+  const resetCreateForm = useCallback(() => {
+    setDocTitle("");
+    setSelectedTemplateId("0");
+    setSelectedProjectIds([]);
+    setSelectedRoles(["all"]);
+    setSelectedUserIds([]);
+    setProjectSearchTerm("");
+  }, []);
+
+  const closeCreateModal = useCallback(() => {
+    setIsCreateModalOpen(false);
+    resetCreateForm();
+  }, [resetCreateForm]);
+
   const handleCreateDocument = async () => {
     if (!docTitle.trim()) {
       toast({
@@ -541,14 +556,7 @@ const BugDocsPage = () => {
         await refreshDocuments();
       }
 
-      // Reset form and close modal
-      setDocTitle("");
-      setSelectedTemplateId("0");
-      setSelectedProjectIds([]);
-      setSelectedRoles(["all"]);
-      setSelectedUserIds([]);
-      setProjectSearchTerm("");
-      setIsCreateModalOpen(false);
+      closeCreateModal();
     } catch (error: any) {
       const message = error?.message || "Failed to create document";
       if (
@@ -1524,7 +1532,13 @@ const BugDocsPage = () => {
 
         {/* Create Document Modal */}
         {isConnected && (
-          <Dialog open={isCreateModalOpen} onOpenChange={setIsCreateModalOpen}>
+          <Dialog
+            open={isCreateModalOpen}
+            onOpenChange={(open) => {
+              if (!open) closeCreateModal();
+              else setIsCreateModalOpen(true);
+            }}
+          >
             <DialogContent className="flex h-[min(92vh,920px)] w-[min(96vw,56rem)] max-w-none flex-col gap-0 overflow-hidden rounded-2xl border border-border/60 p-0 shadow-2xl sm:max-w-none">
               <DialogHeader className="shrink-0 space-y-2 border-b border-border/50 bg-gradient-to-br from-muted/50 via-background to-background px-6 pb-5 pt-7 text-left sm:px-8 sm:pb-6 sm:pt-8 pr-14">
                 <DialogTitle className="text-xl font-semibold tracking-tight sm:text-2xl">
@@ -1826,7 +1840,7 @@ const BugDocsPage = () => {
               <DialogFooter className="flex shrink-0 flex-col gap-2 border-t border-border/50 bg-muted/20 px-6 py-4 sm:flex-row sm:justify-end sm:gap-3 sm:px-8 sm:py-5">
                 <Button
                   variant="outline"
-                  onClick={() => setIsCreateModalOpen(false)}
+                  onClick={closeCreateModal}
                   disabled={isCreating}
                   className="w-full sm:w-auto order-2 sm:order-1 min-w-[7rem]"
                 >

@@ -70,6 +70,7 @@ import {
   ExternalLink,
   FileText,
   FolderKanban,
+  History,
   Key,
   Network,
   Loader2,
@@ -101,6 +102,7 @@ import {
 import { getReturnPathFromState } from "@/hooks/useUrlPagination";
 import { useUrlDialogParam } from "@/hooks/useUrlDialogParam";
 import { ExperienceCertificateDialog } from "@/components/users/ExperienceCertificateDialog";
+import { AccountStatusHistoryDialog } from "@/components/users/AccountStatusHistoryDialog";
 import { UserReportPrintDialog } from "@/components/users/UserReportPrintDialog";
 import type { UserReportBank, UserReportProfile } from "@/lib/userReportReceipt";
 import { defaultPayVerifyYearMonth } from "@/services/payVerifyService";
@@ -504,6 +506,35 @@ export default function UserDetails() {
     closeCertificate,
   ]);
 
+  /** Why: `?account=history` — activate/deactivate trail; Back closes (Rule 26). */
+  const accountHistoryDialog = useUrlDialogParam("account");
+  const {
+    value: accountHistoryParam,
+    close: closeAccountHistory,
+    open: openAccountHistoryParam,
+  } = accountHistoryDialog;
+  const openAccountHistory = () => openAccountHistoryParam("history");
+  const canViewAccountHistory = Boolean(
+    isAdmin || hasPermission("USERS_EDIT")
+  );
+  const accountHistoryOpen =
+    canViewAccountHistory &&
+    accountHistoryParam === "history" &&
+    Boolean(userId);
+
+  useEffect(() => {
+    if (!accountHistoryParam || !currentUser) return;
+    if (!canViewAccountHistory || accountHistoryParam !== "history" || !userId) {
+      closeAccountHistory();
+    }
+  }, [
+    accountHistoryParam,
+    currentUser,
+    canViewAccountHistory,
+    userId,
+    closeAccountHistory,
+  ]);
+
   const reportProfile = useMemo<UserReportProfile | null>(() => {
     if (!user) return null;
     const ob = onboardingData?.user;
@@ -751,6 +782,11 @@ export default function UserDetails() {
     }
   };
 
+  const employeeDisplayName =
+    (user?.name || "").trim() ||
+    (user?.username || "").trim() ||
+    "This employee";
+
   const toggleAccountActive = async (nextActive: boolean) => {
     if (!user?.id || isAccountToggleLoading) return;
     setIsAccountToggleLoading(true);
@@ -764,10 +800,13 @@ export default function UserDetails() {
           : updated
       );
       void queryClient.invalidateQueries({ queryKey: ["users"] });
+      void queryClient.invalidateQueries({
+        queryKey: ["user-account-status-history", user.id],
+      });
       setAccountConfirmMode(null);
       toast({
         title: nextActive ? "Employee activated" : "Employee deactivated",
-        description: `${user.name} ${
+        description: `${employeeDisplayName} ${
           nextActive
             ? "can sign in again"
             : "has been signed out and blocked from signing in"
@@ -1000,7 +1039,7 @@ export default function UserDetails() {
                           <StandardsModeBadge
                             role={user.role}
                             testerType={user.tester_type}
-                            label="CODO Rules"
+                            label="BugRicer Rules"
                             mode={getStandardsMode(user, "codo")}
                             className="h-7 py-0"
                           />
@@ -1745,10 +1784,24 @@ export default function UserDetails() {
                   </AlertDialogTitle>
                   <AlertDialogDescription>
                     {accountConfirmMode === "activate"
-                      ? `Activate ${user.name}? Employee will be marked active again.`
-                      : `${user.name} will be signed out immediately and won’t be able to sign in. Their data will remain intact.`}
+                      ? `Activate ${employeeDisplayName}? Employee will be marked active again.`
+                      : `${employeeDisplayName} will be signed out immediately and won’t be able to sign in. Their data will remain intact.`}
                   </AlertDialogDescription>
                 </AlertDialogHeader>
+                {canViewAccountHistory ? (
+                  <div className="px-0">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="h-10 w-full rounded-xl inline-flex items-center justify-center gap-2"
+                      disabled={isAccountToggleLoading}
+                      onClick={() => openAccountHistory()}
+                    >
+                      <History className="h-4 w-4 shrink-0" />
+                      View status history
+                    </Button>
+                  </div>
+                ) : null}
                 <AlertDialogFooter>
                   <AlertDialogCancel
                     className="rounded-xl"
@@ -2036,6 +2089,18 @@ export default function UserDetails() {
             jobTitleFallback={reportProfile?.job_title}
             contractTypeFallback={reportProfile?.contract_type}
             joiningDateFallback={reportProfile?.joining_date}
+          />
+        ) : null}
+
+        {userId ? (
+          <AccountStatusHistoryDialog
+            open={accountHistoryOpen}
+            onOpenChange={(next) => {
+              if (!next) closeAccountHistory();
+              else openAccountHistory();
+            }}
+            userId={String(userId)}
+            userLabel={employeeDisplayName}
           />
         ) : null}
     </div>

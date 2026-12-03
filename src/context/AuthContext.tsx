@@ -525,6 +525,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     localStorage.removeItem("bugricer_feedback_submitted");
     clearFcmRegistrationCache();
     setCurrentUser(null);
+    // Why: Drop React Query caches so the next account never inherits nav/dashboard counts.
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event("bugricer:auth-logout"));
+    }
     navigate("/login", { replace: true });
   };
 

@@ -4,7 +4,7 @@ export type ProjectMemberRole = 'manager' | 'developer' | 'tester' | 'creator';
 /** Comma-separated in DB; use helpers below. */
 export type ProjectPlatform = 'web' | 'ios' | 'android';
 /** Delivery categories — multi-select, separate from device platforms. */
-export type ProjectCategory = 'WEB' | 'PWA' | 'APP' | 'SEO' | 'CREATIVE';
+export type ProjectCategory = 'WEB' | 'PWA' | 'APP' | 'SEO' | 'CREATIVE' | 'AMC';
 
 import type { ClientSummary } from '@/types';
 import type { CompliancePipelineStage } from '@/lib/codo/complianceRules';
@@ -25,6 +25,11 @@ export const PROJECT_CATEGORY_OPTIONS: {
   { value: 'APP', label: 'APP', hint: 'Mobile / store apps' },
   { value: 'SEO', label: 'SEO', hint: 'Search & content' },
   { value: 'CREATIVE', label: 'CREATIVE', hint: 'Brand & design assets' },
+  {
+    value: 'AMC',
+    label: 'AMC',
+    hint: 'Annual maintenance — stays active; deadline is the AMC end date',
+  },
 ];
 
 export interface AppPublisherMeta {
@@ -66,11 +71,28 @@ export function serializeProjectPlatforms(platforms: ProjectPlatform[]): string 
 
 export function parseProjectCategories(value?: string | null): ProjectCategory[] {
   if (!value?.trim()) return [];
-  const allowed = new Set<ProjectCategory>(['WEB', 'PWA', 'APP', 'SEO', 'CREATIVE']);
+  const allowed = new Set<ProjectCategory>([
+    'WEB',
+    'PWA',
+    'APP',
+    'SEO',
+    'CREATIVE',
+    'AMC',
+  ]);
   return value
     .split(',')
     .map((s) => s.trim().toUpperCase())
     .filter((s): s is ProjectCategory => allowed.has(s as ProjectCategory));
+}
+
+/** Why: AMC projects stay Ongoing with bugs/updates; deadline = agreement end, not delivery close. */
+export function projectIsAmc(
+  project?: { project_categories?: string | null } | string | null
+): boolean {
+  if (project == null) return false;
+  const raw =
+    typeof project === 'string' ? project : project.project_categories;
+  return parseProjectCategories(raw).includes('AMC');
 }
 
 export function serializeProjectCategories(categories: ProjectCategory[]): string {
@@ -301,7 +323,7 @@ export interface Project {
   vercel_domain?: string | null;
   /** Comma-separated: web,ios,android */
   platforms?: string | null;
-  /** Comma-separated: WEB,PWA,APP,SEO,CREATIVE */
+  /** Comma-separated: WEB,PWA,APP,SEO,CREATIVE,AMC */
   project_categories?: string | null;
   /** JSON string of AppPublisherMeta */
   app_publisher_meta?: string | null;
@@ -773,21 +795,32 @@ export type DeadlineTimerTone = 'ok' | 'soon' | 'today' | 'overdue' | 'done' | '
 /** Why: One deadline countdown label for project cards, overview, and headers. */
 export function getDeadlineTimerReminder(
   deadline?: string | null,
-  status?: ProjectStatus | string | null
+  status?: ProjectStatus | string | null,
+  options?: { isAmc?: boolean }
 ): { label: string; tone: DeadlineTimerTone; daysUntil: number | null } {
+  const isAmc = Boolean(options?.isAmc);
   if (!deadline) {
-    return { label: 'No deadline set', tone: 'none', daysUntil: null };
+    return {
+      label: isAmc ? 'AMC end date not set' : 'No deadline set',
+      tone: 'none',
+      daysUntil: null,
+    };
   }
   if (status === 'archived') {
     return { label: 'Archived', tone: 'done', daysUntil: null };
   }
-  if (status === 'completed' || status === 'release_ready') {
+  // Why: AMC stays open for bugs/updates — never treat as a closed delivery.
+  if (!isAmc && (status === 'completed' || status === 'release_ready')) {
     return { label: 'Project closed', tone: 'done', daysUntil: null };
   }
   const ymd = projectDatePart(deadline);
   const end = new Date(ymd ? `${ymd}T00:00:00` : deadline);
   if (Number.isNaN(end.getTime())) {
-    return { label: 'No deadline set', tone: 'none', daysUntil: null };
+    return {
+      label: isAmc ? 'AMC end date not set' : 'No deadline set',
+      tone: 'none',
+      daysUntil: null,
+    };
   }
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -799,26 +832,40 @@ export function getDeadlineTimerReminder(
   if (daysUntil < 0) {
     const overdue = Math.abs(daysUntil);
     return {
-      label: `${overdue} day${overdue === 1 ? '' : 's'} overdue`,
+      label: isAmc
+        ? `AMC expired · ${overdue} day${overdue === 1 ? '' : 's'} ago`
+        : `${overdue} day${overdue === 1 ? '' : 's'} overdue`,
       tone: 'overdue',
       daysUntil,
     };
   }
   if (daysUntil === 0) {
-    return { label: 'Due today — act now', tone: 'today', daysUntil: 0 };
+    return {
+      label: isAmc ? 'AMC ends today — renew' : 'Due today — act now',
+      tone: 'today',
+      daysUntil: 0,
+    };
   }
   if (daysUntil === 1) {
-    return { label: '1 day left', tone: 'soon', daysUntil: 1 };
+    return {
+      label: isAmc ? 'AMC · 1 day left' : '1 day left',
+      tone: 'soon',
+      daysUntil: 1,
+    };
   }
   if (daysUntil <= 7) {
     return {
-      label: `${daysUntil} days left — due soon`,
+      label: isAmc
+        ? `AMC · ${daysUntil} days left — renew soon`
+        : `${daysUntil} days left — due soon`,
       tone: 'soon',
       daysUntil,
     };
   }
   return {
-    label: `${daysUntil} days left`,
+    label: isAmc
+      ? `AMC active · ${daysUntil} days left`
+      : `${daysUntil} days left`,
     tone: 'ok',
     daysUntil,
   };

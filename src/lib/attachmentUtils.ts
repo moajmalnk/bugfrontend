@@ -141,11 +141,85 @@ export function buildDocumentPreviewPagePath(
 }
 
 export function documentPreviewKind(fileName: string): DocumentPreviewKind {
-  const ext = fileName.includes('.') ? fileName.split('.').pop()!.toLowerCase() : '';
+  const base = fileName.split(/[/\\]/).pop()?.toLowerCase() || '';
+  const ext = base.includes('.') ? base.split('.').pop()! : '';
+
+  // Why: Dotfiles and multi-suffix env/config names (.env, .env.local, backend.env)
+  // must preview as text — they are not a separate binary type.
+  if (
+    base === '.env' ||
+    base.startsWith('.env.') ||
+    base.endsWith('.env') ||
+    base.endsWith('.env.local') ||
+    base.endsWith('.env.example') ||
+    base.endsWith('.env.development') ||
+    base.endsWith('.env.production') ||
+    base === 'dockerfile' ||
+    base === 'makefile' ||
+    base === 'procfile' ||
+    base === 'gitignore' ||
+    base === '.gitignore' ||
+    base === 'gitattributes' ||
+    base === '.gitattributes'
+  ) {
+    return 'text';
+  }
+
   if (ext === 'pdf') return 'pdf';
   if (['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg'].includes(ext)) return 'image';
   if (['mp4', 'webm', 'mov', 'avi', 'mkv', 'm4v'].includes(ext)) return 'video';
   if (['mp3', 'wav', 'ogg', 'm4a'].includes(ext)) return 'audio';
-  if (['txt', 'csv', 'log', 'md', 'json', 'xml', 'html', 'yaml', 'yml', 'js', 'ts', 'tsx', 'jsx', 'css', 'sql'].includes(ext)) return 'text';
+  if (
+    [
+      'txt',
+      'csv',
+      'log',
+      'md',
+      'json',
+      'xml',
+      'html',
+      'htm',
+      'yaml',
+      'yml',
+      'js',
+      'ts',
+      'tsx',
+      'jsx',
+      'css',
+      'scss',
+      'sql',
+      'env',
+      'ini',
+      'conf',
+      'config',
+      'properties',
+      'toml',
+      'sh',
+      'bash',
+      'zsh',
+      'php',
+      'py',
+      'rb',
+      'go',
+      'rs',
+      'java',
+      'kt',
+      'swift',
+      'c',
+      'h',
+      'cpp',
+      'hpp',
+      'dart',
+      'vue',
+      'svelte',
+      'gitignore',
+      'dockerignore',
+      'editorconfig',
+      'nft',
+      'map',
+    ].includes(ext)
+  ) {
+    return 'text';
+  }
   return 'none';
 }

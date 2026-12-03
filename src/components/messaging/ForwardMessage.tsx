@@ -11,7 +11,7 @@ import { useToast } from "@/hooks/use-toast";
 import { MessagingService } from "@/services/messagingService";
 import type { ChatGroup, ChatMessage } from "@/types";
 import { Forward, Search, Send } from "lucide-react";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 
 interface ForwardMessageProps {
   message: ChatMessage;
@@ -35,6 +35,18 @@ export const ForwardMessage: React.FC<ForwardMessageProps> = ({
       group.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
       group.description?.toLowerCase().includes(searchQuery.toLowerCase())
   );
+
+  /** Why: Hard State Reset — X/backdrop/cancel must clear selection + search. */
+  const resetForwardState = () => {
+    setSelectedGroups([]);
+    setSearchQuery("");
+    setIsForwarding(false);
+  };
+
+  const handleOpenChange = (open: boolean) => {
+    setIsOpen(open);
+    if (!open) resetForwardState();
+  };
 
   const handleGroupToggle = (groupId: string) => {
     setSelectedGroups((prev) =>
@@ -63,9 +75,7 @@ export const ForwardMessage: React.FC<ForwardMessageProps> = ({
         description: `Forwarded to ${selectedGroups.length} group(s)`,
       });
 
-      setIsOpen(false);
-      setSelectedGroups([]);
-      setSearchQuery("");
+      handleOpenChange(false);
       onForwardSuccess();
     } catch (error) {
       console.error("Error forwarding message:", error);
@@ -91,7 +101,7 @@ export const ForwardMessage: React.FC<ForwardMessageProps> = ({
         Forward
       </Button>
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <Dialog open={isOpen} onOpenChange={handleOpenChange}>
         <DialogContent className="sm:max-w-2xl max-w-[95vw] max-h-[90vh] flex flex-col gap-0 p-0">
           <DialogHeader className="px-6 pt-6 pb-4 border-b">
             <DialogTitle className="flex items-center gap-3">
@@ -240,11 +250,7 @@ export const ForwardMessage: React.FC<ForwardMessageProps> = ({
             <div className="flex flex-col-reverse sm:flex-row justify-end gap-2 sm:gap-3">
               <Button
                 variant="outline"
-                onClick={() => {
-                  setIsOpen(false);
-                  setSelectedGroups([]);
-                  setSearchQuery("");
-                }}
+                onClick={() => handleOpenChange(false)}
                 disabled={isForwarding}
                 className="w-full sm:w-auto h-11 border-border/50 hover:bg-muted"
               >

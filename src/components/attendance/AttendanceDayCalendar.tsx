@@ -139,6 +139,8 @@ export function AttendanceDayCalendar({
     return startOfMonth(parseISO(todayYMD()));
   });
   const [selectedKey, setSelectedKey] = useState<string | null>(latestKey ?? null);
+  /** Why: Full day table is secondary — calendar + selected day is the primary read. */
+  const [showDayList, setShowDayList] = useState(false);
 
   const gridDays = useMemo(() => {
     const start = startOfWeek(startOfMonth(monthCursor), { weekStartsOn: 1 });
@@ -590,17 +592,36 @@ export function AttendanceDayCalendar({
         </div>
       ) : null}
     </div>
+
+      {/* Why: Calendar + selected-day panel is the primary read; full day list is optional. */}
       <div className="flex flex-col gap-2">
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
-          All recorded days
-        </p>
-        <AttendancePeriodTable
-          rows={rows}
-          periodLabel="Day"
-          emptySearch={emptySearch}
-          emptyDefault="No office, WFH, leave, or exception days recorded for this user yet."
-          highlightKey={selectedKey}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+            Day list
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-8 rounded-xl px-3 text-xs font-medium"
+            onClick={() => setShowDayList((v) => !v)}
+          >
+            {showDayList ? 'Hide list' : `Show all ${rows.length} days`}
+          </Button>
+        </div>
+        {showDayList ? (
+          <AttendancePeriodTable
+            rows={rows}
+            periodLabel="Day"
+            emptySearch={emptySearch}
+            emptyDefault="No office, WFH, leave, or exception days recorded for this user yet."
+            highlightKey={selectedKey}
+          />
+        ) : (
+          <p className="text-[11px] sm:text-xs text-muted-foreground rounded-xl border border-dashed border-border/60 px-3 py-2.5">
+            Tap a calendar day for full details. Expand the list only when you need every row.
+          </p>
+        )}
       </div>
     </div>
   );

@@ -198,7 +198,7 @@ export function CodoRuleDialog({
             </div>
             <div>
               <DialogTitle className="text-left text-lg">
-                {mode === 'edit' ? 'Edit CODO rule' : 'Add CODO rule'}
+                {mode === 'edit' ? 'Edit BugRicer rule' : 'Add BugRicer rule'}
               </DialogTitle>
               <DialogDescription className="text-left text-sm">
                 Shared catalog rule visible to the whole team

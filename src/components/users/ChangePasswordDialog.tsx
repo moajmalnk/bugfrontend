@@ -45,6 +45,19 @@ export function ChangePasswordDialog({
   const isChangingOwnPassword = currentUser?.id === user.id;
   const showCurrentPasswordField = !isAdmin || isChangingOwnPassword;
 
+  /** Why: Hard State Reset — never leave typed passwords in memory for the next open. */
+  const resetForm = () => {
+    setCurrentPassword("");
+    setPassword("");
+    setConfirmPassword("");
+    setIsLoading(false);
+  };
+
+  const handleOpenChange = (nextOpen: boolean) => {
+    setOpen(nextOpen);
+    if (!nextOpen) resetForm();
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (password !== confirmPassword) {
@@ -62,10 +75,7 @@ export function ChangePasswordDialog({
         title: "Success",
         description: "Password changed successfully",
       });
-      setOpen(false);
-      setCurrentPassword("");
-      setPassword("");
-      setConfirmPassword("");
+      handleOpenChange(false);
     } catch (error: any) {
       toast({
         title: "Error",
@@ -81,7 +91,7 @@ export function ChangePasswordDialog({
   };
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         {trigger ? (
           trigger

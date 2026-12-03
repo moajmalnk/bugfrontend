@@ -12,6 +12,7 @@ import { CodoStandardCard } from '@/components/codo/CodoStandardCard';
 import { CodoTesterPlaybook } from '@/components/codo/CodoTesterPlaybook';
 import { CodoLangToggle } from '@/components/codo/CodoLangToggle';
 import { CodoRuleBody } from '@/components/codo/CodoRuleBody';
+import { CodoRuleIdePromptButton } from '@/components/codo/CodoRuleIdePromptButton';
 import {
   readStoredCodoContentLang,
   writeStoredCodoContentLang,
@@ -643,7 +644,7 @@ export default function CommonCodoRules() {
       await downloadCodoRulesPdf({
         generatedBy: currentUser?.username || currentUser?.name || 'System',
         generatedByRole: role,
-        filePrefix: 'codo-common-rules',
+        filePrefix: 'bugricer-rules',
         catalogTotal: rules.length,
         rules: pdfRules.map((r) => ({
           phase: r.phase,
@@ -727,7 +728,8 @@ export default function CommonCodoRules() {
   );
   const allowReadingTrackRef = useRef(false);
 
-  // Restore the last rule after the list paints (reload / shared link).
+  // Restore the last rule after the list paints (reload / shared link / global search).
+  const focusParam = searchParams.get(CODO_FOCUS_PARAM) || '';
   useEffect(() => {
     if (loading) return;
     if (activeTab === 'analytics' || activeTab === 'export') {
@@ -735,7 +737,7 @@ export default function CommonCodoRules() {
       return;
     }
     const key =
-      searchParams.get(CODO_FOCUS_PARAM) ||
+      focusParam ||
       sessionStorage.getItem(CODO_READING_STORAGE) ||
       '';
     if (!key) {
@@ -753,8 +755,9 @@ export default function CommonCodoRules() {
       return;
     }
     readingKeyRef.current = key;
+    allowReadingTrackRef.current = false;
     const timer = window.setTimeout(() => {
-      el.scrollIntoView({ block: 'start', behavior: 'auto' });
+      el.scrollIntoView({ block: 'start', behavior: 'smooth' });
       const next = new URLSearchParams(window.location.search);
       if (next.get(CODO_FOCUS_PARAM) !== key) {
         next.set(CODO_FOCUS_PARAM, key);
@@ -768,7 +771,7 @@ export default function CommonCodoRules() {
       allowReadingTrackRef.current = true;
     }, 120);
     return () => window.clearTimeout(timer);
-  }, [loading, activeTab, rules.length]);
+  }, [loading, activeTab, rules.length, focusParam, searchParams]);
 
   // Keep ?focus= and session storage on the rule currently in view.
   useEffect(() => {
@@ -864,7 +867,7 @@ export default function CommonCodoRules() {
 
 
   if (canAccess && !standardsAvailable) {
-    return <StandardsUnavailable feature="CODO Rules" />;
+    return <StandardsUnavailable feature="BugRicer Rules" />;
   }
 
   if (!canAccess) {
@@ -880,7 +883,7 @@ export default function CommonCodoRules() {
                 Access Denied
               </h3>
               <p className="text-sm sm:text-lg text-gray-600 dark:text-gray-400 max-w-md mx-auto">
-                Common CODO is available to administrators, developers, testers, and creators.
+                BugRicer Rules are available to administrators, developers, testers, and creators.
               </p>
             </div>
           </div>
@@ -1047,6 +1050,7 @@ export default function CommonCodoRules() {
                   title={rule.title}
                   description={rule.description}
                   contentLang={contentLang}
+                  showIdePrompt={false}
                 />
 
                 {rule.phase === 'project' && (rule.projects?.length || 0) > 0 ? (
@@ -1064,7 +1068,15 @@ export default function CommonCodoRules() {
                 ) : null}
               </div>
 
-              <div className="flex items-center gap-0.5 sm:gap-1 shrink-0 -mt-0.5">
+              <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 -mt-0.5">
+                <CodoRuleIdePromptButton
+                  rule={{
+                    ruleKey: rule.rule_key,
+                    title: rule.title,
+                    subtitle: rule.subtitle,
+                    description: rule.description,
+                  }}
+                />
                 <Button
                   type="button"
                   variant="ghost"
@@ -1341,7 +1353,7 @@ export default function CommonCodoRules() {
                   </div>
                   <div className="min-w-0">
                     <h1 className="text-2xl sm:text-3xl lg:text-5xl font-bold bg-gradient-to-r from-gray-900 via-gray-800 to-gray-700 dark:from-white dark:via-gray-100 dark:to-gray-300 bg-clip-text text-transparent tracking-tight break-words">
-                      Common CODO
+                      BugRicer Rules
                     </h1>
                     <div className="h-1 w-16 sm:w-20 bg-gradient-to-r from-cyan-500 to-blue-600 rounded-full mt-2" />
                   </div>
@@ -1769,12 +1781,12 @@ export default function CommonCodoRules() {
                     <ClipboardCheck className="h-8 w-8 sm:h-10 sm:w-10 text-white" />
                   </div>
                   <h3 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-white mb-3">
-                    No CODO Rules Found
+                    No BugRicer Rules Found
                   </h3>
                   <p className="text-sm sm:text-base text-gray-600 dark:text-gray-400 mb-6 max-w-md mx-auto">
                     {hasActiveFilters
                       ? 'No rules match your search or filters. Try adjusting them.'
-                      : 'No CODO rules have been added yet.'}
+                      : 'No BugRicer Rules have been added yet.'}
                   </p>
                   <Button
                     type="button"
@@ -1787,7 +1799,7 @@ export default function CommonCodoRules() {
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col gap-6 min-w-0" aria-label="CODO rules list">
+              <div className="flex flex-col gap-6 min-w-0" aria-label="BugRicer Rules list">
                 {(
                   [
                     {

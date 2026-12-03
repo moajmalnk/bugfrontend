@@ -2,6 +2,7 @@ import { isCompliancePipelineSatisfied, getPipelineStageLabel, requiresComplianc
 import { Button } from '@/components/ui/button';
 import { toast } from '@/components/ui/use-toast';
 import { useAuth } from '@/context/AuthContext';
+import { isSuperAdminUser } from '@/lib/roleBadge';
 import {
   Card,
   CardContent,
@@ -403,6 +404,7 @@ export function ProjectForm({
   const navigate = useNavigate();
   const { currentUser } = useAuth();
   const effectiveRole = getEffectiveRole(currentUser || {});
+  const canManageClients = isSuperAdminUser(currentUser);
   const isSetupOnly = sections === 'setup';
 
   const setField = <K extends keyof ProjectFormValues>(key: K, value: ProjectFormValues[K]) => {
@@ -674,7 +676,7 @@ export function ProjectForm({
                   </div>
                   {(values.project_categories || []).length === 0 && (
                     <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-                      Choose at least one category (WEB, PWA, APP, SEO, or CREATIVE).
+                      Choose at least one category (WEB, PWA, APP, SEO, CREATIVE, or AMC).
                     </p>
                   )}
                 </div>
@@ -821,13 +823,15 @@ export function ProjectForm({
                       }))}
                       triggerClassName="focus:ring-2 focus:ring-amber-500/50"
                     />
-                    <Link
-                      to={`/${effectiveRole}/clients/new`}
-                      className="text-sm text-blue-600 hover:underline inline-flex items-center gap-1"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Create new client
-                    </Link>
+                    {canManageClients ? (
+                      <Link
+                        to={`/${effectiveRole}/clients/new`}
+                        className="text-sm text-blue-600 hover:underline inline-flex items-center gap-1"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        Create new client
+                      </Link>
+                    ) : null}
                   </div>
                   {values.client_id && !clients.some((c) => c.id === values.client_id) && values.client_name && (
                     <p className="text-sm text-muted-foreground">
@@ -922,7 +926,7 @@ export function ProjectForm({
                   </div>
                   {(values.project_categories || []).length === 0 && (
                     <p className="text-xs text-amber-600 dark:text-amber-400 font-medium">
-                      Choose at least one category (WEB, PWA, APP, SEO, or CREATIVE).
+                      Choose at least one category (WEB, PWA, APP, SEO, CREATIVE, or AMC).
                     </p>
                   )}
                 </SectionBlock>

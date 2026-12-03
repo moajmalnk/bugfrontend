@@ -10,6 +10,10 @@ import {
 } from "@/components/ui/chart";
 import { DashboardPeriodFilter } from "@/components/dashboard/DashboardPeriodFilter";
 import {
+  OpsDashboardKpiSkeleton,
+  OpsKpiSectionSkeleton,
+} from "@/components/dashboard/OpsKpiCardSkeleton";
+import {
   Drawer,
   DrawerContent,
   DrawerDescription,
@@ -44,6 +48,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useAuth } from "@/context/AuthContext";
 import { toLocalCalendarDateString } from "@/lib/dateUtils";
 import { cn, getEffectiveRole, hasPermissionOrAdmin, isAttendanceRosterUser } from "@/lib/utils";
+import { isSuperAdminUser } from "@/lib/roleBadge";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   formatProjectDate,
@@ -73,6 +78,7 @@ import { Bug, User } from "@/types";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  Archive,
   ArrowRight,
   BarChart3,
   Bug as BugIcon,
@@ -92,10 +98,12 @@ import {
   LayoutDashboard,
   Lock,
   Megaphone,
+  PlusCircle,
   RefreshCw,
   Rocket,
   Target,
   Timer,
+  TrendingUp,
   Users,
   UsersRound,
   type LucideIcon,
@@ -425,6 +433,11 @@ async function loadDashboardData() {
     .filter((h) => h.bucket === "today" || h.bucket === "week")
     .sort((a, b) => (a.daysUntil ?? 99) - (b.daysUntil ?? 99));
 
+  // Why: Ops KPI focuses on immediate deadlines (today + tomorrow), not the full 7-day bucket.
+  const dueTodayTomorrow = perProject
+    .filter((h) => h.daysUntil === 0 || h.daysUntil === 1)
+    .sort((a, b) => (a.daysUntil ?? 99) - (b.daysUntil ?? 99));
+
   const releaseReady = perProject
     .filter((h) => h.project.status === "release_ready")
     .sort((a, b) => {
@@ -483,6 +496,7 @@ async function loadDashboardData() {
     projects,
     overdue,
     upcoming,
+    dueTodayTomorrow,
     releaseReady,
     projectHealthRows,
     bugCounts,
@@ -1188,6 +1202,86 @@ function periodPhrase(title: string): string {
   return `in ${title}`;
 }
 
+/**
+ * Why: Fixed / retest KPIs compare the selected window to the immediately prior
+ * equal window (calendar-aware for month/week/year presets).
+ */
+function resolvePreviousWorkPeriod(
+  preset: WorkPeriodPreset,
+  current: { from: string; to: string }
+): { from: string; to: string; label: string } | null {
+  if (preset === "all") return null;
+
+  const today = toLocalCalendarDateString(new Date());
+
+  if (preset === "today" || preset === "yesterday") {
+    const prev = shiftCalendarDate(current.from, -1);
+    return { from: prev, to: prev, label: formatShortYmd(prev) };
+  }
+  if (preset === "week") {
+    const prev = getLastWeekPeriod(today);
+    return { ...prev, label: `${formatShortYmd(prev.from)} – ${formatShortYmd(prev.to)}` };
+  }
+  if (preset === "last_week") {
+    const prevTo = shiftCalendarDate(current.from, -1);
+    const prevFrom = shiftCalendarDate(prevTo, -6);
+    return {
+      from: prevFrom,
+      to: prevTo,
+      label: `${formatShortYmd(prevFrom)} – ${formatShortYmd(prevTo)}`,
+    };
+  }
+  if (preset === "month") {
+    const prev = getLastMonthPeriod(today);
+    const monthKey = prev.from.slice(0, 7);
+    return { ...prev, label: formatCalendarMonthTitle(monthKey) };
+  }
+  if (preset === "last_month") {
+    const d = new Date(`${current.from}T00:00:00`);
+    d.setMonth(d.getMonth() - 1);
+    const monthKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+    const prev = getCalendarMonthPeriod(monthKey);
+    return { ...prev, label: formatCalendarMonthTitle(monthKey) };
+  }
+  if (preset === "year") {
+    const prev = getLastYearPeriod(today);
+    return { ...prev, label: prev.from.slice(0, 4) };
+  }
+  if (preset === "last_year") {
+    const year = String(Number(current.from.slice(0, 4)) - 1);
+    return {
+      from: `${year}-01-01`,
+      to: `${year}-12-31`,
+      label: year,
+    };
+  }
+
+  // custom (and any unknown): equal-length window ending the day before current.from
+  const spanDays =
+    daysBetween(new Date(`${current.from}T00:00:00`), new Date(`${current.to}T00:00:00`)) +
+    1;
+  const prevTo = shiftCalendarDate(current.from, -1);
+  const prevFrom = shiftCalendarDate(prevTo, -(Math.max(spanDays, 1) - 1));
+  return {
+    from: prevFrom,
+    to: prevTo,
+    label: `${formatShortYmd(prevFrom)} – ${formatShortYmd(prevTo)}`,
+  };
+}
+
+function formatPeriodCompareHint(
+  current: number,
+  previous: number | null | undefined,
+  previousLabel: string | null | undefined,
+  fallbackHint: string
+): string {
+  if (previous == null || previousLabel == null) return fallbackHint;
+  const delta = current - previous;
+  const deltaLabel =
+    delta === 0 ? "flat vs prev" : delta > 0 ? `+${delta} vs prev` : `${delta} vs prev`;
+  return `${previous.toLocaleString()} in ${previousLabel} · ${deltaLabel}`;
+}
+
 function resolveWorkPeriod(
   preset: WorkPeriodPreset,
   customFrom: string,
@@ -1337,11 +1431,13 @@ function updateTouchesPeriod(
 function WorkRetentionTab({
   trackableUsers,
   role,
+  isSuperAdmin = false,
   enabled,
   period,
 }: {
   trackableUsers: User[];
   role: string;
+  isSuperAdmin?: boolean;
   enabled: boolean;
   period: DashboardPeriod;
 }) {
@@ -1608,12 +1704,14 @@ function WorkRetentionTab({
           description={`${period.hoursLabel} and work status · ${period.title} (${period.rangeLabel})`}
           gradient="from-indigo-500 to-violet-600"
           action={
-            <Button asChild variant="outline" size="sm" className="font-semibold">
-              <Link to={`/${role}/users`}>
-                Users & work stats
-                <ArrowRight className="h-4 w-4 ml-1" />
-              </Link>
-            </Button>
+            isSuperAdmin ? (
+              <Button asChild variant="outline" size="sm" className="font-semibold">
+                <Link to={`/${role}/users`}>
+                  Users & work stats
+                  <ArrowRight className="h-4 w-4 ml-1" />
+                </Link>
+              </Button>
+            ) : undefined
           }
         />
 
@@ -1725,12 +1823,15 @@ function TrackingUserRow({
   role,
   showHours,
   showLeave,
+  canOpenUserProfile = false,
   accent = "emerald",
 }: {
   user: User;
   role: string;
   showHours?: boolean;
   showLeave?: boolean;
+  /** Why: User detail CRM is Super Admin only; Admins use leave/attendance surfaces. */
+  canOpenUserProfile?: boolean;
   accent?: "emerald" | "amber" | "teal";
 }) {
   const name = user.username || user.name || "User";
@@ -1751,15 +1852,17 @@ function TrackingUserRow({
       : user.status === "active" || user.status === "idle"
         ? user.status
         : null;
+  const rowHref =
+    showLeave || user.on_leave_today
+      ? `/${role}/leave-requests/${user.id}`
+      : canOpenUserProfile
+        ? `/${role}/users/${user.id}`
+        : `/${role}/attendance-exceptions/${user.id}`;
 
   return (
     <li>
       <Link
-        to={
-          showLeave || user.on_leave_today
-            ? `/${role}/leave-requests/${user.id}`
-            : `/${role}/users/${user.id}`
-        }
+        to={rowHref}
         className="group flex items-center gap-3 rounded-2xl px-2.5 py-2.5 -mx-0.5 transition-all duration-200 hover:bg-white/70 dark:hover:bg-white/[0.04]"
         title={user.today_leave_reason || undefined}
       >
@@ -1912,8 +2015,9 @@ function AttendancePeoplePanel({
 
 export default function AdminDashboard() {
   const { currentUser } = useAuth();
-  const { hasPermission } = usePermissions(null);
+  const { hasPermission, isSuper } = usePermissions(null);
   const role = getEffectiveRole(currentUser || {});
+  const isSuperAdmin = isSuperAdminUser(currentUser) || isSuper();
   const isAdmin = hasPermissionOrAdmin(role, hasPermission, "DASHBOARD_VIEW");
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -1927,6 +2031,10 @@ export default function AdminDashboard() {
   const period = useMemo(
     () => resolveWorkPeriod(periodPreset, customFrom, customTo),
     [periodPreset, customFrom, customTo]
+  );
+  const previousPeriod = useMemo(
+    () => resolvePreviousWorkPeriod(periodPreset, period),
+    [periodPreset, period]
   );
   const activeDashTabItem =
     DASHBOARD_TAB_ITEMS.find((t) => t.value === activeTab) ?? DASHBOARD_TAB_ITEMS[0];
@@ -1949,11 +2057,21 @@ export default function AdminDashboard() {
     setDashTabSheetOpen(false);
   };
 
-  const { data, isLoading, refetch, isError } = useQuery({
-    queryKey: ["admin-ops-dashboard"],
+  const {
+    data,
+    isLoading,
+    isFetching: dashboardFetching,
+    isPending: dashboardPending,
+    refetch,
+    isError,
+  } = useQuery({
+    queryKey: ["admin-ops-dashboard", currentUser?.id ?? "anonymous"],
     queryFn: loadDashboardData,
     enabled: isAdmin,
     staleTime: 60_000,
+    gcTime: 10 * 60_000,
+    // Why: Soft keep for same-key refetch only — period KPIs use exact range matching below.
+    placeholderData: (prev) => prev,
     refetchOnWindowFocus: false,
     retry: (failureCount, error: unknown) => {
       const status = (error as { response?: { status?: number } })?.response?.status;
@@ -1964,6 +2082,7 @@ export default function AdminDashboard() {
 
   const {
     data: periodBugStats,
+    isPending: periodStatsPending,
     isFetching: periodStatsFetching,
   } = useQuery({
     queryKey: ["admin-ops-dashboard-bug-stats", period.from, period.to],
@@ -1971,12 +2090,35 @@ export default function AdminDashboard() {
       bugService.getDashboardStats({ from: period.from, to: period.to }),
     enabled: isAdmin && Boolean(period.from && period.to),
     staleTime: 30_000,
-    placeholderData: (prev) => prev,
+    // Why: Never show another period's numbers as current — skeleton until this range loads.
+  });
+
+  const {
+    data: previousPeriodBugStats,
+    isPending: previousPeriodStatsPending,
+    isFetching: previousPeriodStatsFetching,
+  } = useQuery({
+    queryKey: [
+      "admin-ops-dashboard-bug-stats-prev",
+      previousPeriod?.from,
+      previousPeriod?.to,
+    ],
+    queryFn: () =>
+      bugService.getDashboardStats({
+        from: previousPeriod!.from,
+        to: previousPeriod!.to,
+      }),
+    enabled:
+      isAdmin &&
+      Boolean(previousPeriod?.from && previousPeriod?.to) &&
+      periodPreset !== "all",
+    staleTime: 30_000,
   });
 
   // Shared with WorkRetentionTab — period hours / OT / tasks for the 3rd KPI row
   const {
     data: teamPeriodStats,
+    isPending: teamPeriodPending,
     isLoading: teamPeriodLoading,
     isFetching: teamPeriodFetching,
   } = useQuery({
@@ -1985,8 +2127,37 @@ export default function AdminDashboard() {
     enabled: isAdmin && Boolean(period.from && period.to),
     staleTime: 60_000,
     refetchOnWindowFocus: false,
-    placeholderData: (prev) => prev,
   });
+
+  /** Why: KPI numbers must match the selected period — no stale prior-range flash. */
+  const periodBugStatsAccurate =
+    Boolean(periodBugStats) &&
+    String(periodBugStats?.from ?? "") === period.from &&
+    String(periodBugStats?.to ?? "") === period.to &&
+    !periodStatsPending;
+
+  const previousPeriodStatsAccurate =
+    periodPreset === "all" ||
+    !previousPeriod ||
+    (Boolean(previousPeriodBugStats) &&
+      String(previousPeriodBugStats?.from ?? "") === previousPeriod.from &&
+      String(previousPeriodBugStats?.to ?? "") === previousPeriod.to &&
+      !previousPeriodStatsPending);
+
+  const teamPeriodStatsAccurate =
+    Boolean(teamPeriodStats) &&
+    !teamPeriodPending &&
+    (!teamPeriodStats?.period_start ||
+      (String(teamPeriodStats.period_start) === period.from &&
+        String(teamPeriodStats.period_end ?? "") === period.to));
+
+  const projectsSectionReady = Boolean(data) && !dashboardPending;
+  const bugsSectionReady = periodBugStatsAccurate && previousPeriodStatsAccurate;
+  const teamSectionReady = Boolean(data) && teamPeriodStatsAccurate;
+
+  const showInitialSkeleton =
+    (isLoading && !data) ||
+    (!projectsSectionReady && !bugsSectionReady && !teamSectionReady);
 
   /** Bugs/updates scoped to the shared period filter; KPIs use server COUNTs. */
   const view = useMemo(() => {
@@ -2278,98 +2449,261 @@ export default function AdminDashboard() {
       : `${rounded.toFixed(1)}h`;
   };
 
-  const kpiCards = data && view
-    ? [
-        {
-          title: "Active projects",
-          value: data.trackableCount,
-          hint: `${data.projects.length} total`,
-          icon: FolderKanban,
-          gradient: "from-blue-500 to-indigo-600",
-          chip: "from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-blue-200 dark:border-blue-800",
-          valueClass: "text-blue-700 dark:text-blue-300",
-          tab: "projects" as DashboardTab,
-        },
-        {
-          title: "Overdue",
-          value: data.overdue.length,
-          hint: "Past deadline",
-          icon: AlertTriangle,
-          gradient: "from-red-500 to-orange-600",
-          chip: "from-red-50 to-orange-50 dark:from-red-950/30 dark:to-orange-950/30 border-red-200 dark:border-red-800",
-          valueClass: "text-red-700 dark:text-red-300",
-          tab: "pendings" as DashboardTab,
-        },
-        {
-          title: "Due in 7 days",
-          value: data.upcoming.length,
-          hint: "Upcoming",
-          icon: CalendarClock,
-          gradient: "from-amber-500 to-yellow-600",
-          chip: "from-amber-50 to-yellow-50 dark:from-amber-950/30 dark:to-yellow-950/30 border-amber-200 dark:border-amber-800",
-          valueClass: "text-amber-700 dark:text-amber-300",
-          tab: "pendings" as DashboardTab,
-        },
-        {
-          title: "Open bugs",
-          value: view.bugCounts.open,
-          hint: `${view.highOpenFromProjects} high priority`,
-          icon: BugIcon,
-          gradient: "from-orange-500 to-red-600",
-          chip: "from-orange-50 to-red-50 dark:from-orange-950/30 dark:to-red-950/30 border-orange-200 dark:border-orange-800",
-          valueClass: "text-orange-700 dark:text-orange-300",
-          tab: "bugs-fixes" as DashboardTab,
-        },
-        {
-          title: "Fixed",
-          value: view.bugCounts.fixed,
-          hint: `Fixed ${periodPhrase(period.title)}`,
-          icon: CheckCircle2,
-          gradient: "from-emerald-500 to-teal-600",
-          chip: "from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800",
-          valueClass: "text-emerald-700 dark:text-emerald-300",
-          tab: "bugs-fixes" as DashboardTab,
-        },
-        {
-          title: "Retests",
-          value: periodBugStats?.retests?.pending ?? 0,
-          hint:
-            (periodBugStats?.retests?.total ?? 0) > 0
-              ? `${periodBugStats?.retests?.total ?? 0} verified ${periodPhrase(period.title)}`
-              : "Awaiting tester verification",
-          icon: ClipboardCheck,
-          gradient: "from-violet-500 to-purple-600",
-          chip: "from-violet-50 to-purple-50 dark:from-violet-950/30 dark:to-purple-950/30 border-violet-200 dark:border-violet-800",
-          valueClass: "text-violet-700 dark:text-violet-300",
-          tab: "pendings" as DashboardTab,
-        },
-        {
-          title: "Checked in",
-          value: data.checkedIn.length,
-          hint:
-            data.onLeave.length > 0
-              ? `${data.onLeave.length} on leave · ${data.notCheckedIn.length} not in`
-              : `${data.notCheckedIn.length} not in`,
-          icon: Users,
-          gradient: "from-cyan-500 to-blue-600",
-          chip: "from-cyan-50 to-blue-50 dark:from-cyan-950/30 dark:to-blue-950/30 border-cyan-200 dark:border-cyan-800",
-          valueClass: "text-cyan-700 dark:text-cyan-300",
-          tab: "team" as DashboardTab,
-        },
-        {
-          title: "Total users",
-          value: data.userTotals.total,
-          hint: `${data.userTotals.active.toLocaleString()} active · ${data.userTotals.inactive.toLocaleString()} inactive`,
-          icon: UsersRound,
-          gradient: "from-slate-500 to-gray-700",
-          chip: "from-slate-50 to-gray-50 dark:from-slate-950/30 dark:to-gray-950/30 border-slate-200 dark:border-slate-800",
-          valueClass: "text-slate-700 dark:text-slate-200",
-          href: `/${role}/users`,
-        },
-      ]
-    : [];
+  const dueTodayCount = data?.deadlineBuckets.today ?? 0;
+  const dueTomorrowCount = data
+    ? data.dueTodayTomorrow.filter((h) => h.daysUntil === 1).length
+    : 0;
+  // Why: Only paint KPI values from period stats that match the selected range.
+  const raisedBugs = periodBugStatsAccurate ? (periodBugStats?.raised ?? 0) : 0;
+  const fixedBugs = periodBugStatsAccurate ? (periodBugStats?.fixed ?? view?.bugCounts.fixed ?? 0) : 0;
+  const retestsDone = periodBugStatsAccurate ? (periodBugStats?.retests?.total ?? 0) : 0;
+  const retestsPending = periodBugStatsAccurate
+    ? (periodBugStats?.retests?.pending ?? 0)
+    : 0;
+  const prevRaised = previousPeriodStatsAccurate
+    ? (previousPeriodBugStats?.raised ?? null)
+    : null;
+  const prevFixed = previousPeriodStatsAccurate
+    ? (previousPeriodBugStats?.fixed ?? null)
+    : null;
+  const prevRetestsDone = previousPeriodStatsAccurate
+    ? (previousPeriodBugStats?.retests?.total ?? null)
+    : null;
+  const prevLabel =
+    previousPeriodStatsAccurate && previousPeriod ? previousPeriod.label : null;
 
-  const hoursReady = Boolean(teamPeriodStats) || !teamPeriodLoading;
+  type OpsKpiCard = {
+    title: string;
+    value: number | string;
+    hint: string;
+    icon: LucideIcon;
+    gradient: string;
+    chip: string;
+    valueClass: string;
+    tab?: DashboardTab;
+    href?: string;
+  };
+
+  const projectKpiCards: OpsKpiCard[] =
+    data && view
+      ? [
+          {
+            title: "Total projects",
+            value: data.projects.length,
+            hint: `${data.trackableCount} active · ${data.projectStatusCounts.archived} archived · ${data.projectStatusCounts.completed} completed`,
+            icon: FolderKanban,
+            gradient: "from-blue-500 to-indigo-600",
+            chip: "from-blue-50 to-indigo-50 dark:from-blue-950/30 dark:to-indigo-950/30 border-blue-200 dark:border-blue-800",
+            valueClass: "text-blue-700 dark:text-blue-300",
+            tab: "projects",
+          },
+          {
+            title: "Active projects",
+            value: data.trackableCount,
+            hint: `${data.projectStatusCounts.active} live · ${data.projectStatusCounts.release_ready} release ready`,
+            icon: Rocket,
+            gradient: "from-sky-500 to-blue-600",
+            chip: "from-sky-50 to-blue-50 dark:from-sky-950/30 dark:to-blue-950/30 border-sky-200 dark:border-sky-800",
+            valueClass: "text-sky-700 dark:text-sky-300",
+            tab: "projects",
+          },
+          {
+            title: "Archived",
+            value: data.projectStatusCounts.archived,
+            hint: "Included in total projects",
+            icon: Archive,
+            gradient: "from-slate-500 to-zinc-600",
+            chip: "from-slate-50 to-zinc-50 dark:from-slate-950/30 dark:to-zinc-950/30 border-slate-200 dark:border-slate-700",
+            valueClass: "text-slate-700 dark:text-slate-200",
+            tab: "projects",
+          },
+          {
+            title: "Overdue",
+            value: data.overdue.length,
+            hint: "Past deadline",
+            icon: AlertTriangle,
+            gradient: "from-red-500 to-orange-600",
+            chip: "from-red-50 to-orange-50 dark:from-red-950/30 dark:to-orange-950/30 border-red-200 dark:border-red-800",
+            valueClass: "text-red-700 dark:text-red-300",
+            tab: "pendings",
+          },
+          {
+            title: "Due today + tomorrow",
+            value: data.dueTodayTomorrow.length,
+            hint:
+              data.dueTodayTomorrow.length > 0
+                ? `${dueTodayCount} today · ${dueTomorrowCount} tomorrow`
+                : "No immediate deadlines",
+            icon: CalendarClock,
+            gradient: "from-amber-500 to-yellow-600",
+            chip: "from-amber-50 to-yellow-50 dark:from-amber-950/30 dark:to-yellow-950/30 border-amber-200 dark:border-amber-800",
+            valueClass: "text-amber-700 dark:text-amber-300",
+            tab: "pendings",
+          },
+        ]
+      : [];
+
+  const bugKpiCards: OpsKpiCard[] =
+    data && view
+      ? [
+          {
+            title: "Raised bugs",
+            value: raisedBugs,
+            hint: formatPeriodCompareHint(
+              raisedBugs,
+              prevRaised,
+              prevLabel,
+              `Filed ${periodPhrase(period.title)}`
+            ),
+            icon: PlusCircle,
+            gradient: "from-orange-500 to-amber-600",
+            chip: "from-orange-50 to-amber-50 dark:from-orange-950/30 dark:to-amber-950/30 border-orange-200 dark:border-orange-800",
+            valueClass: "text-orange-700 dark:text-orange-300",
+            tab: "bugs-fixes",
+          },
+          {
+            title: "Open bugs",
+            value: view.bugCounts.open,
+            hint: `${view.highOpenFromProjects} high priority`,
+            icon: BugIcon,
+            gradient: "from-rose-500 to-red-600",
+            chip: "from-rose-50 to-red-50 dark:from-rose-950/30 dark:to-red-950/30 border-rose-200 dark:border-rose-800",
+            valueClass: "text-rose-700 dark:text-rose-300",
+            tab: "bugs-fixes",
+          },
+          {
+            title: "Fixed",
+            value: fixedBugs,
+            hint: formatPeriodCompareHint(
+              fixedBugs,
+              prevFixed,
+              prevLabel,
+              `Fixed ${periodPhrase(period.title)}`
+            ),
+            icon: CheckCircle2,
+            gradient: "from-emerald-500 to-teal-600",
+            chip: "from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800",
+            valueClass: "text-emerald-700 dark:text-emerald-300",
+            tab: "bugs-fixes",
+          },
+          {
+            title: "Retests done",
+            value: retestsDone,
+            hint: [
+              formatPeriodCompareHint(
+                retestsDone,
+                prevRetestsDone,
+                prevLabel,
+                `Verified ${periodPhrase(period.title)}`
+              ),
+              retestsPending > 0 ? `${retestsPending} pending` : null,
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            icon: ClipboardCheck,
+            gradient: "from-violet-500 to-purple-600",
+            chip: "from-violet-50 to-purple-50 dark:from-violet-950/30 dark:to-purple-950/30 border-violet-200 dark:border-violet-800",
+            valueClass: "text-violet-700 dark:text-violet-300",
+            tab: "pendings",
+          },
+          {
+            title: "Retests pending",
+            value: retestsPending,
+            hint:
+              retestsDone > 0
+                ? `${retestsDone} verified ${periodPhrase(period.title)}`
+                : "Awaiting tester verification",
+            icon: TrendingUp,
+            gradient: "from-fuchsia-500 to-pink-600",
+            chip: "from-fuchsia-50 to-pink-50 dark:from-fuchsia-950/30 dark:to-pink-950/30 border-fuchsia-200 dark:border-fuchsia-800",
+            valueClass: "text-fuchsia-700 dark:text-fuchsia-300",
+            tab: "pendings",
+          },
+        ]
+      : [];
+
+  const teamKpiCards: OpsKpiCard[] =
+    data && view
+      ? [
+          {
+            title: "Checked in",
+            value: data.checkedIn.length,
+            hint:
+              data.onLeave.length > 0
+                ? `${data.onLeave.length} on leave · ${data.notCheckedIn.length} not in`
+                : `${data.notCheckedIn.length} not in`,
+            icon: Users,
+            gradient: "from-cyan-500 to-blue-600",
+            chip: "from-cyan-50 to-blue-50 dark:from-cyan-950/30 dark:to-blue-950/30 border-cyan-200 dark:border-cyan-800",
+            valueClass: "text-cyan-700 dark:text-cyan-300",
+            tab: "team",
+          },
+          {
+            title: "Total users",
+            value: data.userTotals.total,
+            hint: `${data.userTotals.active.toLocaleString()} active · ${data.userTotals.inactive.toLocaleString()} inactive`,
+            icon: UsersRound,
+            gradient: "from-slate-500 to-gray-700",
+            chip: "from-slate-50 to-gray-50 dark:from-slate-950/30 dark:to-gray-950/30 border-slate-200 dark:border-slate-800",
+            valueClass: "text-slate-700 dark:text-slate-200",
+            href: isSuperAdmin ? `/${role}/users` : undefined,
+          },
+        ]
+      : [];
+
+  const renderKpiCard = (card: OpsKpiCard) => {
+    const cardClass = cn(
+      "group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-4 sm:p-5 shadow-sm transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5 text-left w-full min-w-0",
+      card.chip
+    );
+    const body = (
+      <>
+        <div className="flex items-start justify-between gap-2 mb-3">
+          <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 leading-snug line-clamp-2 min-w-0">
+            {card.title}
+          </span>
+          <div
+            className={cn(
+              "p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0",
+              card.gradient
+            )}
+          >
+            <card.icon className="h-3.5 w-3.5" />
+          </div>
+        </div>
+        <p
+          className={cn(
+            "text-2xl sm:text-3xl font-bold tabular-nums tracking-tight",
+            card.valueClass
+          )}
+        >
+          {typeof card.value === "number" ? card.value.toLocaleString() : card.value}
+        </p>
+        <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2 font-medium min-h-[1.25rem]">
+          {card.hint}
+        </p>
+      </>
+    );
+    if (card.href) {
+      return (
+        <Link key={card.title} to={card.href} className={cardClass}>
+          {body}
+        </Link>
+      );
+    }
+    return (
+      <button
+        key={card.title}
+        type="button"
+        onClick={() => card.tab && setActiveTab(card.tab)}
+        className={cardClass}
+      >
+        {body}
+      </button>
+    );
+  };
+
+  const hoursReady = teamPeriodStatsAccurate;
   const {
     hoursCredited,
     workHours: hoursWork,
@@ -2470,44 +2804,20 @@ export default function AdminDashboard() {
                   onPresetChange={setPeriodPreset}
                   onCustomFromChange={setCustomFrom}
                   onCustomToChange={setCustomTo}
-                  isFetching={periodStatsFetching || teamPeriodFetching}
+                  isFetching={
+                    dashboardFetching ||
+                    periodStatsFetching ||
+                    previousPeriodStatsFetching ||
+                    teamPeriodFetching
+                  }
                 />
               </div>
             </div>
           </div>
         </div>
 
-        {isLoading ? (
-          <div className="space-y-6">
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-8 gap-3 sm:gap-4">
-              {Array.from({ length: 8 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="rounded-2xl border border-gray-200/50 dark:border-gray-700/50 bg-white/80 dark:bg-gray-900/80 p-4 space-y-3"
-                >
-                  <Skeleton className="h-8 w-8 rounded-lg" />
-                  <Skeleton className="h-3 w-20" />
-                  <Skeleton className="h-8 w-14" />
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={`hours-skel-${i}`}
-                  className="rounded-2xl border border-gray-200/50 dark:border-gray-700/50 bg-white/80 dark:bg-gray-900/80 p-4 space-y-3"
-                >
-                  <Skeleton className="h-8 w-8 rounded-lg" />
-                  <Skeleton className="h-3 w-24" />
-                  <Skeleton className="h-8 w-16" />
-                </div>
-              ))}
-            </div>
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-              <Skeleton className="h-72 rounded-2xl" />
-              <Skeleton className="h-72 rounded-2xl" />
-            </div>
-          </div>
+        {showInitialSkeleton ? (
+          <OpsDashboardKpiSkeleton />
         ) : isError || !data || !view ? (
           <div className="relative overflow-hidden">
             <div className="absolute inset-0 bg-gradient-to-br from-orange-50/50 via-yellow-50/30 to-red-50/50 dark:from-orange-950/20 dark:via-yellow-950/10 dark:to-red-950/20 rounded-2xl" />
@@ -2519,89 +2829,118 @@ export default function AdminDashboard() {
           </div>
         ) : (
           <>
-            {/* KPI cards — rows 1–2 */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-8 gap-3 sm:gap-4">
-              {kpiCards.map((card) => {
-                const cardClass = cn(
-                  "group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-4 sm:p-5 shadow-sm transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5 text-left w-full min-w-0",
-                  card.chip
-                );
-                const body = (
-                  <>
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 leading-snug line-clamp-2 min-w-0">
-                      {card.title}
+            {/* KPI groups — skeleton per section until period-accurate data is ready */}
+            <div className="space-y-5 sm:space-y-6">
+              {projectsSectionReady ? (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 px-0.5">
+                    <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                      Projects & deadlines
+                    </h2>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {data.projects.length} total · {data.upcoming.length} in 7 days
                     </span>
-                    <div className={cn("p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0", card.gradient)}>
-                      <card.icon className="h-3.5 w-3.5" />
-                    </div>
                   </div>
-                  <p className={cn("text-2xl sm:text-3xl font-bold tabular-nums tracking-tight", card.valueClass)}>
-                    {typeof card.value === "number" ? card.value.toLocaleString() : card.value}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1.5 line-clamp-1 font-medium">{card.hint}</p>
-                  </>
-                );
-                return "href" in card && card.href ? (
-                  <Link key={card.title} to={card.href} className={cardClass}>
-                    {body}
-                  </Link>
-                ) : (
-                  <button
-                    key={card.title}
-                    type="button"
-                    onClick={() => "tab" in card && card.tab && setActiveTab(card.tab)}
-                    className={cardClass}
-                  >
-                    {body}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* KPI row 3 — period hours & related (follows dashboard date filter) */}
-            <div
-              className={cn(
-                "grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4",
-                teamPeriodFetching && !teamPeriodLoading ? "opacity-90" : null
-              )}
-            >
-              {hoursKpiCards.map((card) => (
-                <button
-                  key={card.title}
-                  type="button"
-                  onClick={() => setActiveTab(card.tab)}
-                  className={cn(
-                    "group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-4 sm:p-5 shadow-sm transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5 text-left w-full min-w-0",
-                    card.chip
-                  )}
-                >
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 leading-snug line-clamp-2 min-w-0">
-                      {card.title}
-                    </span>
-                    <div
-                      className={cn(
-                        "p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0",
-                        card.gradient
-                      )}
-                    >
-                      <card.icon className="h-3.5 w-3.5" />
-                    </div>
-                  </div>
-                  <p
+                  <div
                     className={cn(
-                      "text-2xl sm:text-3xl font-bold tabular-nums tracking-tight",
-                      card.valueClass
+                      "grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4",
+                      dashboardFetching ? "opacity-95" : null
                     )}
                   >
-                    {card.value}
-                  </p>
-                  <p className="text-xs text-muted-foreground mt-1.5 line-clamp-1 font-medium">
-                    {card.hint}
-                  </p>
-                </button>
-              ))}
+                    {projectKpiCards.map(renderKpiCard)}
+                  </div>
+                </section>
+              ) : (
+                <OpsKpiSectionSkeleton
+                  titleWidth="w-40"
+                  metaWidth="w-32"
+                  count={5}
+                  gridClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+                />
+              )}
+
+              {bugsSectionReady ? (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 px-0.5">
+                    <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                      Bugs & quality
+                    </h2>
+                    <span className="text-[11px] text-muted-foreground">
+                      {period.rangeLabel}
+                      {prevLabel ? ` · vs ${prevLabel}` : ""}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 sm:gap-4">
+                    {bugKpiCards.map(renderKpiCard)}
+                  </div>
+                </section>
+              ) : (
+                <OpsKpiSectionSkeleton
+                  titleWidth="w-28"
+                  metaWidth="w-36"
+                  count={5}
+                  gridClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-5"
+                />
+              )}
+
+              {teamSectionReady ? (
+                <section className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 px-0.5">
+                    <h2 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                      Team & hours
+                    </h2>
+                    <span className="text-[11px] text-muted-foreground">
+                      {period.hoursLabel}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 sm:gap-4">
+                    {teamKpiCards.map(renderKpiCard)}
+                    {hoursKpiCards.map((card) => (
+                      <button
+                        key={card.title}
+                        type="button"
+                        onClick={() => setActiveTab(card.tab)}
+                        className={cn(
+                          "group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-4 sm:p-5 shadow-sm transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5 text-left w-full min-w-0",
+                          card.chip
+                        )}
+                      >
+                        <div className="flex items-start justify-between gap-2 mb-3">
+                          <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wider text-gray-500 dark:text-gray-400 leading-snug line-clamp-2 min-w-0">
+                            {card.title}
+                          </span>
+                          <div
+                            className={cn(
+                              "p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0",
+                              card.gradient
+                            )}
+                          >
+                            <card.icon className="h-3.5 w-3.5" />
+                          </div>
+                        </div>
+                        <p
+                          className={cn(
+                            "text-2xl sm:text-3xl font-bold tabular-nums tracking-tight",
+                            card.valueClass
+                          )}
+                        >
+                          {card.value}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2 font-medium min-h-[1.25rem]">
+                          {card.hint}
+                        </p>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              ) : (
+                <OpsKpiSectionSkeleton
+                  titleWidth="w-28"
+                  metaWidth="w-24"
+                  count={6}
+                  gridClassName="grid-cols-2 sm:grid-cols-3 lg:grid-cols-6"
+                />
+              )}
             </div>
 
             <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6 sm:space-y-8">
@@ -3816,6 +4155,7 @@ export default function AdminDashboard() {
                             user={user}
                             role={role}
                             showHours
+                            canOpenUserProfile={isSuperAdmin}
                             accent="emerald"
                           />
                         ))}
@@ -3849,6 +4189,7 @@ export default function AdminDashboard() {
                           role={role}
                           accent="teal"
                           showLeave
+                          canOpenUserProfile={isSuperAdmin}
                         />
                       ))}
                     </AttendancePeoplePanel>
@@ -3865,19 +4206,24 @@ export default function AdminDashboard() {
                       emptyLabel="Everyone who should be in is checked in."
                       footer={
                         <div className="grid grid-cols-12 gap-2">
+                          {isSuperAdmin ? (
+                            <Button
+                              asChild
+                              variant="outline"
+                              size="sm"
+                              className="col-span-12 sm:col-span-6 h-10 rounded-xl font-semibold"
+                            >
+                              <Link to={`/${role}/users`}>Users & work stats</Link>
+                            </Button>
+                          ) : null}
                           <Button
                             asChild
                             variant="outline"
                             size="sm"
-                            className="col-span-12 sm:col-span-6 h-10 rounded-xl font-semibold"
-                          >
-                            <Link to={`/${role}/users`}>Users & work stats</Link>
-                          </Button>
-                          <Button
-                            asChild
-                            variant="outline"
-                            size="sm"
-                            className="col-span-12 sm:col-span-6 h-10 rounded-xl font-semibold"
+                            className={cn(
+                              "h-10 rounded-xl font-semibold",
+                              isSuperAdmin ? "col-span-12 sm:col-span-6" : "col-span-12"
+                            )}
                           >
                             <Link to={`/${role}/activity`}>Activity feed</Link>
                           </Button>
@@ -3890,6 +4236,7 @@ export default function AdminDashboard() {
                           user={user}
                           role={role}
                           accent="amber"
+                          canOpenUserProfile={isSuperAdmin}
                         />
                       ))}
                     </AttendancePeoplePanel>
@@ -3901,6 +4248,7 @@ export default function AdminDashboard() {
                 <WorkRetentionTab
                   trackableUsers={data.trackableUsers}
                   role={role}
+                  isSuperAdmin={isSuperAdmin}
                   enabled={isAdmin && activeTab === "work"}
                   period={period}
                 />

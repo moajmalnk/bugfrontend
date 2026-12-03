@@ -66,12 +66,27 @@ export type AttendanceExceptionUserSummary = {
 
 export type AttendanceExceptionsAllPayload = {
   today: string;
+  /** Inclusive period start (YYYY-MM-DD). */
+  from_date?: string;
+  /** Inclusive period end (YYYY-MM-DD). */
+  to_date?: string;
+  /** Recent sample rows only — never use length as the total. */
   exceptions: AttendanceDayException[];
   late_days: LateDayRow[];
   users?: AttendanceExceptionUserSummary[];
+  /** True COUNT of exceptions in the selected period (not LIMIT length). */
   exception_count: number;
+  exception_people?: number;
+  /** Alias of exception_count for older clients. */
+  exceptions_this_month?: number;
   late_count: number;
+  late_people?: number;
+  /** Alias of late_count for older clients. */
+  lates_this_month?: number;
+  people_at_late_limit?: number;
   office_active_days_total?: number;
+  /** Alias of office_active_days_total for older clients. */
+  office_active_days_this_month?: number;
   late_limit: number;
 };
 
@@ -106,8 +121,17 @@ export async function listAttendanceExceptions(
   return data.data as AttendanceExceptionsPayload;
 }
 
-export async function listAllAttendanceExceptions(): Promise<AttendanceExceptionsAllPayload> {
+export async function listAllAttendanceExceptions(opts?: {
+  from?: string;
+  to?: string;
+}): Promise<AttendanceExceptionsAllPayload> {
   const params = new URLSearchParams({ scope: 'all' });
+  if (opts?.from && /^\d{4}-\d{2}-\d{2}$/.test(opts.from)) {
+    params.set('from', opts.from);
+  }
+  if (opts?.to && /^\d{4}-\d{2}-\d{2}$/.test(opts.to)) {
+    params.set('to', opts.to);
+  }
   const res = await fetch(`${API}?${params}`, { headers: authHeaders() });
   const data = await parseJson(res);
   return data.data as AttendanceExceptionsAllPayload;

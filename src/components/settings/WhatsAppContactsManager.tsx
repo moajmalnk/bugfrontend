@@ -52,6 +52,16 @@ export function WhatsAppContactsManager() {
     setContacts(savedContacts);
   };
 
+  /** Why: Hard State Reset — close/cancel must clear Add Contact fields. */
+  const resetNewContact = () => {
+    setNewContact({ name: "", phone: "" });
+  };
+
+  const handleAddDialogOpenChange = (open: boolean) => {
+    setShowAddDialog(open);
+    if (!open) resetNewContact();
+  };
+
   const handleAddContact = () => {
     if (!newContact.name.trim() || !newContact.phone.trim()) {
       toast({
@@ -73,14 +83,14 @@ export function WhatsAppContactsManager() {
       return;
     }
 
+    const addedName = newContact.name;
     whatsappService.saveContact(newContact);
     loadContacts();
-    setNewContact({ name: "", phone: "" });
-    setShowAddDialog(false);
+    handleAddDialogOpenChange(false);
 
     toast({
       title: "Contact added",
-      description: `${newContact.name} has been added to your WhatsApp contacts.`,
+      description: `${addedName} has been added to your WhatsApp contacts.`,
     });
   };
 
@@ -182,7 +192,7 @@ export function WhatsAppContactsManager() {
                 Bulk Test
               </Button>
             )}
-            <Dialog open={showAddDialog} onOpenChange={setShowAddDialog}>
+            <Dialog open={showAddDialog} onOpenChange={handleAddDialogOpenChange}>
               <DialogTrigger asChild>
                 <Button size="sm" className="flex-1 sm:flex-none">
                   <Plus className="h-4 w-4 mr-2" />
@@ -234,7 +244,7 @@ export function WhatsAppContactsManager() {
                 <DialogFooter className="flex-col sm:flex-row gap-2">
                   <Button
                     variant="outline"
-                    onClick={() => setShowAddDialog(false)}
+                    onClick={() => handleAddDialogOpenChange(false)}
                     className="w-full sm:w-auto"
                   >
                     Cancel

@@ -7,15 +7,19 @@ import { projectService } from "@/services/projectService";
 import { sharedTaskService } from "@/services/sharedTaskService";
 import { updateService } from "@/services/updateService";
 import { userService } from "@/services/userService";
+import { listCodoRules } from "@/services/codoRulesService";
 import {
+  buildCodoRuleSearchHref,
   buildRolePath,
   createPermissionChecker,
   formatSearchContactLine,
   formatUserSearchSubtitle,
+  getCodoRuleSearchKeywords,
   getProjectContactKeywords,
   getUserSearchKeywords,
   getVisiblePages,
   isUserAssignedToProject,
+  looksLikeCodoRuleQuery,
   matchesSearchText,
   type SearchCategory,
   type SearchResult,
@@ -24,11 +28,12 @@ import {
 import type { Project } from "@/services/projectService";
 
 /** Bump when search indexing fields change so in-session cache refreshes. */
-const SEARCH_INDEX_VERSION = "features-hr-employee-search-v4";
+const SEARCH_INDEX_VERSION = "features-codo-rules-search-v5";
 
 interface SearchCache {
   pages: SearchResult[];
   help: SearchResult[];
+  rules: SearchResult[];
   users: SearchResult[];
   clients: SearchResult[];
   bugs: SearchResult[];
@@ -45,9 +50,10 @@ function buildCacheKey(
   role: string,
   userId: string,
   permissions: string[],
-  isWorkforce: boolean
+  isWorkforce: boolean,
+  isSuperAdmin: boolean
 ): string {
-  return `${SEARCH_INDEX_VERSION}:${role}:${userId}:${isWorkforce ? "wf" : "nowf"}:${[...permissions].sort().join(",")}`;
+  return `${SEARCH_INDEX_VERSION}:${role}:${userId}:${isWorkforce ? "wf" : "nowf"}:${isSuperAdmin ? "sa" : "nosa"}:${[...permissions].sort().join(",")}`;
 }
 
 interface UseGlobalSearchOptions {
@@ -59,6 +65,8 @@ interface UseGlobalSearchOptions {
   enabled: boolean;
   /** CODO workforce (non-testers + CODO testers); hides work pages for client testers. */
   isWorkforce?: boolean;
+  /** Super Admin hierarchy — CRM / OT / system pages. */
+  isSuperAdmin?: boolean;
 }
 
 export function useGlobalSearch({
@@ -69,6 +77,7 @@ export function useGlobalSearch({
   permissions,
   enabled,
   isWorkforce = role !== "tester",
+  isSuperAdmin = false,
 }: UseGlobalSearchOptions) {
   const [loading, setLoading] = useState(false);
   const [cache, setCache] = useState<SearchCache | null>(
@@ -82,7 +91,7 @@ export function useGlobalSearch({
   );
 
   const loadData = useCallback(async () => {
-    const key = buildCacheKey(role, userId ?? "", permissions, isWorkforce);
+    const key = buildCacheKey(role, userId ?? "", permissions, isWorkforce, isSuperAdmin);
     if (sessionCache && sessionCacheKey === key) {
       setCache(sessionCache);
       return;
@@ -90,7 +99,12 @@ export function useGlobalSearch({
 
     setLoading(true);
     try {
-      const visiblePages = getVisiblePages({ role, hasPermission, isWorkforce });
+      const visiblePages = getVisiblePages({
+        role,
+        hasPermission,
+        isWorkforce,
+        isSuperAdmin,
+      });
       const pages = visiblePages
         .filter((p) => p.category === "pages")
         .map((page) => ({
@@ -107,6 +121,12 @@ export function useGlobalSearch({
 
       const restrictToAssignedProjects = role === "developer" || role === "tester";
 
+      const canSearchCodoRules =
+        isWorkforce &&
+        (hasPermission("CODO_VIEW") ||
+          hasPermission("SUPER_ADMIN") ||
+          role === "admin");
+
       const [
         usersResult,
         clientsResult,
@@ -116,9 +136,11 @@ export function useGlobalSearch({
         docsResult,
         sheetsResult,
         tasksResult,
+        codoRulesResult,
       ] = await Promise.allSettled([
-        role === "admin" ? userService.getUsers() : Promise.resolve([]),
-        role === "admin" ? clientService.getClients() : Promise.resolve([]),
+        // Why: User/client entity search is Super Admin CRM only; Admins still list users via leave APIs.
+        role === "admin" && isSuperAdmin ? userService.getUsers() : Promise.resolve([]),
+        role === "admin" && isSuperAdmin ? clientService.getClients() : Promise.resolve([]),
         bugService.getBugs({ limit: 1000 }),
         projectService.getProjects(),
         updateService.getUpdates(),
@@ -144,6 +166,9 @@ export function useGlobalSearch({
           hasPermission("TASKS_CREATE"))
           ? sharedTaskService.getSharedTasks()
           : Promise.resolve([]),
+        canSearchCodoRules
+          ? listCodoRules({ include_inactive: false })
+          : Promise.resolve({ rules: [], counts: { all: 0, developer: 0, tester: 0, project: 0 }, ack_table_ready: false }),
       ]);
 
       const allProjects =
@@ -359,6 +384,32 @@ export function useGlobalSearch({
         }
       }
 
+      const phaseLabel = (phase?: string) => {
+        if (phase === "developer") return "Developer";
+        if (phase === "tester") return "Tester / QA";
+        if (phase === "project") return "Project";
+        return "Rule";
+      };
+
+      const rules: SearchResult[] =
+        codoRulesResult.status === "fulfilled"
+          ? codoRulesResult.value.rules
+              .filter((rule) => rule.is_active !== false)
+              .map((rule) => ({
+                id: `codo-rule-${rule.id}`,
+                category: "rules" as const,
+                title: rule.title,
+                subtitle: formatSearchContactLine(
+                  rule.rule_key,
+                  phaseLabel(rule.phase),
+                  rule.subtitle
+                ),
+                href: buildCodoRuleSearchHref(role, rule.rule_key, rule.phase),
+                badge: phaseLabel(rule.phase),
+                keywords: getCodoRuleSearchKeywords(rule),
+              }))
+          : [];
+
       const other: SearchResult[] = [];
 
       accessibleProjects.forEach((project) => {
@@ -423,6 +474,7 @@ export function useGlobalSearch({
       const nextCache: SearchCache = {
         pages,
         help,
+        rules,
         users,
         clients,
         bugs,
@@ -438,7 +490,7 @@ export function useGlobalSearch({
     } finally {
       setLoading(false);
     }
-  }, [role, userId, permissions, hasPermission, isWorkforce]);
+  }, [role, userId, permissions, hasPermission, isWorkforce, isSuperAdmin]);
 
   useEffect(() => {
     if (!enabled) {
@@ -478,6 +530,7 @@ export function useGlobalSearch({
     const byCategory: Record<SearchCategory, SearchResult[]> = {
       pages: filterResults(cache.pages, hasQuery ? 24 : 14),
       help: filterResults(cache.help, hasQuery ? 20 : 8),
+      rules: filterResults(cache.rules, hasQuery ? 24 : 8),
       users: filterResults(cache.users, looksLikeEmployeeCode ? 30 : 20),
       clients: filterResults(cache.clients),
       bugs: filterResults(cache.bugs),
@@ -489,7 +542,23 @@ export function useGlobalSearch({
 
     if (activeTab === "all") {
       if (!hasQuery) {
-        return [...byCategory.pages, ...byCategory.help];
+        return [...byCategory.pages, ...byCategory.help, ...byCategory.rules.slice(0, 6)];
+      }
+
+      // Why: Rule-number queries should surface BugRicer Rules first (e.g. “rule 12”).
+      if (looksLikeCodoRuleQuery(query) && byCategory.rules.length > 0) {
+        return [
+          ...byCategory.rules,
+          ...byCategory.pages,
+          ...byCategory.help,
+          ...byCategory.users,
+          ...byCategory.clients,
+          ...byCategory.bugs,
+          ...byCategory.fixes,
+          ...byCategory.docs,
+          ...byCategory.sheets,
+          ...byCategory.other,
+        ].slice(0, 28);
       }
 
       // Why: Employee-ID style queries should surface people before pages/help.
@@ -498,6 +567,7 @@ export function useGlobalSearch({
           ...byCategory.users,
           ...byCategory.pages,
           ...byCategory.help,
+          ...byCategory.rules,
           ...byCategory.clients,
           ...byCategory.bugs,
           ...byCategory.fixes,
@@ -510,6 +580,7 @@ export function useGlobalSearch({
       return [
         ...byCategory.pages,
         ...byCategory.help,
+        ...byCategory.rules,
         ...byCategory.users,
         ...byCategory.clients,
         ...byCategory.bugs,
@@ -517,7 +588,7 @@ export function useGlobalSearch({
         ...byCategory.docs,
         ...byCategory.sheets,
         ...byCategory.other,
-      ].slice(0, 24);
+      ].slice(0, 28);
     }
 
     return byCategory[activeTab];

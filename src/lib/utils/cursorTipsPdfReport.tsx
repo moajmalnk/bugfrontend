@@ -120,7 +120,7 @@ export const downloadCursorTipsPdf = async (options: DownloadCursorTipsPdfOption
   await downloadHandbookPdf({
     documentTitle: "Cursor Tips",
     documentSubtitle:
-      "How CODO teams run Cursor: choosing modes and models, scoping agent work, keeping context and cost down, and reviewing output.",
+      "How BugRicer teams run Cursor: choosing modes and models, scoping agent work, keeping context and cost down, and reviewing output.",
     audience: "Developers, QA testers, project leads",
     preparedBy: options.generatedBy,
     preparedByRole: options.generatedByRole,
@@ -133,7 +133,7 @@ export const downloadCursorTipsPdf = async (options: DownloadCursorTipsPdfOption
       "Sections run in working order: pick a mode, use commands and skills, follow the workflow habits, then review.",
       "Each tip gives the guidance, when to use it and when not to, and a weak and a strong example you can copy.",
       "Reference codes such as WFL-08 stay stable, so you can point teammates to a specific tip.",
-      "Common CODO still governs product work. These tips never override a CODO rule.",
+      "BugRicer Rules still govern product work. These tips never override a BugRicer rule.",
     ],
     sections,
     filePrefix: options.filePrefix || "cursor-tips",

@@ -290,15 +290,16 @@ class ProjectService {
   }
 
   async getProjects(): Promise<Project[]> {
-    try {
-      const response = await apiClient.get<{ success: boolean; data: Project[]; message?: string }>('/projects/getAll.php');
-      if (response.data.success) {
-        return response.data.data || [];
-      }
-      return [];
-    } catch (error) {
-      throw error;
+    // Why: Full catalog + embedded stats can exceed the default 30s axios timeout under load.
+    const response = await apiClient.get<{ success: boolean; data: Project[]; message?: string }>(
+      '/projects/getAll.php',
+      { timeout: 60_000 }
+    );
+    if (!response.data.success) {
+      throw new Error(response.data.message || 'Failed to load projects');
     }
+    const rows = response.data.data;
+    return Array.isArray(rows) ? rows : [];
   }
 
   async getProject(id: string): Promise<Project> {

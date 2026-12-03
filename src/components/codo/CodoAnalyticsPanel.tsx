@@ -278,7 +278,7 @@ export function CodoAnalyticsPanel({
               <BarChart3 className="h-5 w-5" />
             </div>
             <div className="min-w-0">
-              <h2 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white">CODO Analytics</h2>
+              <h2 className="text-lg sm:text-xl font-bold text-gray-900 dark:text-white">Rules Analytics</h2>
               <p className="text-sm text-gray-500 dark:text-gray-400">
                 {search.trim() ||
                 phase !== 'all' ||

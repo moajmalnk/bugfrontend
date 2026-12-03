@@ -104,7 +104,7 @@ export const downloadCodoRulesPdf = async (options: DownloadCodoRulesPdfOptions)
   const catalogTotal = options.catalogTotal ?? exported;
 
   await downloadHandbookPdf({
-    documentTitle: "Common CODO Rules",
+    documentTitle: "BugRicer Rules",
     documentSubtitle:
       "Production standards for developers, QA, and project leads. Every rule is enforceable in code review and QA sign-off.",
     audience: "Developers, QA testers, project leads",
@@ -120,9 +120,9 @@ export const downloadCodoRulesPdf = async (options: DownloadCodoRulesPdfOptions)
       "The requirement is the enforceable standard. The Malayalam line states the same rule for local teams.",
       "Real-world example (English + Malayalam) shows a concrete BugRicer-style failure so juniors understand why the rule exists.",
       "Non-compliant shows the pattern reviewers reject; Compliant shows the pattern they accept.",
-      "Common CODO governs. Where Cursor Tips or any other guide disagrees, follow CODO.",
+      "BugRicer Rules govern. Where Cursor Tips or any other guide disagrees, follow BugRicer Rules.",
     ],
     sections,
-    filePrefix: options.filePrefix || "codo-common-rules",
+    filePrefix: options.filePrefix || "bugricer-rules",
   });
 };

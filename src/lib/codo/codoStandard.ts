@@ -1,6 +1,6 @@
 /**
- * CODO engineering standard that frames the individual rules.
- * Why: one constant feeds both the Common CODO page card and every agent
+ * BugRicer engineering standard that frames the individual rules.
+ * Why: one constant feeds both the BugRicer Rules page card and every agent
  * export (.mdc, AGENTS.md, …) so the published standard never drifts.
  */
 import { buildCodoTesterPlaybookMarkdown } from '@/lib/codo/codoTesterPlaybook';
@@ -55,7 +55,7 @@ export const CODO_STANDARD = {
 export function buildCodoStandardMarkdown(): string {
   const s = CODO_STANDARD;
   return [
-    '## CODO Standard',
+    '## BugRicer Standard',
     '',
     '### Quality Principle',
     '',

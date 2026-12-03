@@ -18,10 +18,11 @@ import { useGlobalSearchModal } from "@/context/GlobalSearchContext";
 import { useGlobalSearch } from "@/hooks/useGlobalSearch";
 import { usePermissions } from "@/hooks/usePermissions";
 import { getEffectiveRole, isWorkforceUser } from "@/lib/utils";
+import { isSuperAdminUser } from "@/lib/roleBadge";
 import { UserAvatar } from "@/components/users/UserAvatar";
 import {
   getSearchCategoryOrder,
-  getSearchEmptyHint,
+  getSearchEmptyHintForQuery,
   getSearchHintChips,
   getSearchPlaceholder,
   SEARCH_GROUP_LABELS,
@@ -71,6 +72,7 @@ const CATEGORY_ICONS: Record<
 > = {
   pages: FolderKanban,
   help: LifeBuoy,
+  rules: ClipboardCheck,
   users: Users,
   clients: Building2,
   bugs: Bug,
@@ -128,6 +130,7 @@ const CHIP_ICONS: Record<string, React.ComponentType<{ className?: string }>> = 
   Attendance: CalendarClock,
   "Check-in": CalendarClock,
   CODO: ClipboardCheck,
+  "Rule 12": ClipboardCheck,
   Bug: Bug,
   Help: HelpCircle,
   Project: FolderKanban,
@@ -156,8 +159,9 @@ export function GlobalSearchDialog() {
   const navigate = useNavigate();
   const { currentUser } = useAuth();
   const { open, setOpen, toggle, onCloseSidebar } = useGlobalSearchModal();
-  const { permissions } = usePermissions(null);
+  const { permissions, isSuper } = usePermissions(null);
   const role = getEffectiveRole(currentUser || {});
+  const isSuperAdmin = isSuperAdminUser(currentUser) || isSuper();
 
   const [query, setQuery] = useState("");
   const debouncedQuery = useDebouncedValue(query);
@@ -170,6 +174,7 @@ export function GlobalSearchDialog() {
     permissions,
     enabled: open,
     isWorkforce: isWorkforceUser(currentUser),
+    isSuperAdmin,
   });
 
   const hintChips = useMemo(() => getSearchHintChips(role), [role]);
@@ -182,14 +187,14 @@ export function GlobalSearchDialog() {
       groups.set(result.category, existing);
     }
 
-    return getSearchCategoryOrder(role)
+    return getSearchCategoryOrder(role, isSuperAdmin)
       .filter((category) => groups.has(category))
       .map((category) => ({
         category,
         label: SEARCH_GROUP_LABELS[category],
         items: groups.get(category)!,
       }));
-  }, [results, role]);
+  }, [results, role, isSuperAdmin]);
 
   const hasQuery = Boolean(query.trim());
 
@@ -296,8 +301,8 @@ export function GlobalSearchDialog() {
                 <p className="text-sm font-medium text-foreground">
                   {hasQuery ? "No results" : "Start searching"}
                 </p>
-                <p className="mt-1 max-w-[16rem] text-xs leading-relaxed text-muted-foreground">
-                  {getSearchEmptyHint(role, hasQuery)}
+                <p className="mt-1 max-w-[18rem] text-xs leading-relaxed text-muted-foreground">
+                  {getSearchEmptyHintForQuery(role, query)}
                 </p>
               </div>
             ) : (

@@ -37,11 +37,16 @@ export const MessageEditor: React.FC<MessageEditorProps> = ({
   const setOpen = (nextOpen: boolean) => {
     if (!isControlled) setInternalOpen(nextOpen);
     onOpenChange?.(nextOpen);
+    // Why: Hard State Reset — close/cancel restores original content so reopen is clean.
+    if (!nextOpen) {
+      setEditedContent(message.content || "");
+      setIsSaving(false);
+    }
   };
 
   useEffect(() => {
     setEditedContent(message.content || "");
-  }, [message.id, message.content]);
+  }, [message.id, message.content, isOpen]);
 
   const handleSave = async () => {
     if (!editedContent.trim()) {

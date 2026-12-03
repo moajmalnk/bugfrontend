@@ -1507,7 +1507,11 @@ export const ChatGroupSelector: React.FC<ChatGroupSelectorProps> = ({
           open={isCreateDialogOpen}
           onOpenChange={(open) => {
             setIsCreateDialogOpen(open);
-            if (!open) setProjectPickerOpen(false);
+            if (!open) {
+              // Why: Hard State Reset — next create must not inherit prior name/description/project.
+              setCreateForm({ name: "", description: "", projectId: "" });
+              setProjectPickerOpen(false);
+            }
           }}
         >
           <DialogContent>
@@ -1615,7 +1619,11 @@ export const ChatGroupSelector: React.FC<ChatGroupSelectorProps> = ({
               <div className="flex justify-end space-x-2">
                 <Button
                   variant="outline"
-                  onClick={() => setIsCreateDialogOpen(false)}
+                  onClick={() => {
+                    setIsCreateDialogOpen(false);
+                    setCreateForm({ name: "", description: "", projectId: "" });
+                    setProjectPickerOpen(false);
+                  }}
                 >
                   Cancel
                 </Button>

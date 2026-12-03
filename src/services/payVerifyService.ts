@@ -283,11 +283,56 @@ export function payVerifyPeriodState(
   return 'in_progress';
 }
 
+/**
+ * Why: Hours are clipped to the salary month (`clip_end`). A Mon–Sat week that
+ * spills into the next month is ready once those month days end — not after the
+ * full calendar week ends.
+ */
+export function payVerifyWeekEffectiveEnd(
+  week: Pick<PayVerifyWeek, 'week_end' | 'clip_end'>
+): string {
+  const clip = (week.clip_end || '').trim();
+  const end = (week.week_end || '').trim();
+  if (clip && end && clip < end) return clip;
+  return clip || end;
+}
+
 export function canVerifyWeekPeriod(
-  week: Pick<PayVerifyWeek, 'week_start' | 'week_end'>,
+  week: Pick<PayVerifyWeek, 'week_start' | 'week_end' | 'clip_start' | 'clip_end'>,
   today: string = todayIsoIst()
 ): boolean {
-  return payVerifyPeriodState(week.week_start, week.week_end, today) === 'completed';
+  const start = (week.clip_start || week.week_start || '').trim();
+  const end = payVerifyWeekEffectiveEnd(week);
+  return payVerifyPeriodState(start, end, today) === 'completed';
+}
+
+/** Employee month confirm requires every overlapping week verified or admin-approved. */
+export function weeksReadyForEmployeeMonthVerify(
+  weeks: Array<
+    Pick<PayVerifyWeek, 'employee_status' | 'admin_status' | 'week_start' | 'week_end' | 'clip_start' | 'clip_end'>
+  >,
+  today: string = todayIsoIst()
+): { ready: boolean; pendingCount: number; openCount: number } {
+  let pendingCount = 0;
+  let openCount = 0;
+  for (const week of weeks) {
+    if (
+      week.employee_status === 'verified' ||
+      week.admin_status === 'approved'
+    ) {
+      continue;
+    }
+    if (!canVerifyWeekPeriod(week, today)) {
+      openCount += 1;
+      continue;
+    }
+    pendingCount += 1;
+  }
+  return {
+    ready: pendingCount === 0 && openCount === 0,
+    pendingCount,
+    openCount,
+  };
 }
 
 export function canVerifyMonthPeriod(

@@ -36,7 +36,7 @@ export const gettingStartedArticles: HelpArticle[] = [
               ["Work", "Dashboard, Projects, Bugs, Retests, Fixes, Updates, Compliance, BugCreative"],
               ["Daily", "Check-in and checkout, BugUpdate, Weekly Report, BugToDo, BugDates"],
               ["People", "My Leave, Official Leave, WFH requests, Onboarding"],
-              ["Team", "Messages, Meet, Docs, Sheets, CODO Rules, Cursor Tips, Help"],
+              ["Team", "Messages, Meet, Docs, Sheets, BugRicer Rules, Cursor Tips, Help"],
               ["Admin", "Users, Clients, BugAssets, Leave / OT / Attendance requests, Reviews, Recruitment, Push Coverage, Shorts, Backups, Recycle Bin"],
             ],
           },

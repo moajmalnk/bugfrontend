@@ -13,7 +13,7 @@ import {
 import type { Style } from "@react-pdf/types";
 
 /**
- * Shared layout for BugRicer standards handbooks (Common CODO Rules, Cursor Tips).
+ * Shared layout for BugRicer standards handbooks (BugRicer Rules, Cursor Tips).
  *
  * Why: both exports are reference documents people cite in reviews, so they need
  * stable reference codes, a clickable contents page, running headers, page numbers,
@@ -162,16 +162,65 @@ const styles = StyleSheet.create({
     fontFamily: "NotoSans",
     fontSize: 10,
     color: INK,
-    paddingTop: 172,
-    paddingBottom: 120,
-    paddingHorizontal: 82,
+    paddingTop: 120,
+    paddingBottom: 72,
+    paddingHorizontal: 52,
   },
-  coverBackground: {
+  coverLetterhead: {
     position: "absolute",
     top: 0,
     left: 0,
-    width: A4_WIDTH,
-    height: A4_HEIGHT,
+    right: 0,
+    paddingTop: 28,
+    paddingBottom: 16,
+    paddingHorizontal: 52,
+    borderBottom: `2 solid ${BRAND_NAVY}`,
+  },
+  coverLetterheadRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  coverLetterheadBrand: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  coverLetterheadLogo: {
+    width: 28,
+    height: 28,
+    marginRight: 10,
+  },
+  coverLetterheadName: {
+    fontSize: 16,
+    fontWeight: 700,
+    color: BRAND_NAVY,
+    letterSpacing: 0.4,
+  },
+  coverLetterheadTag: {
+    marginTop: 2,
+    fontSize: 8,
+    color: MUTED,
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+  },
+  coverLetterheadAccent: {
+    marginTop: 12,
+    height: 3,
+    flexDirection: "row",
+  },
+  coverFooter: {
+    position: "absolute",
+    bottom: 28,
+    left: 52,
+    right: 52,
+    flexDirection: "row",
+    justifyContent: "space-between",
+    borderTop: `1 solid ${HAIRLINE}`,
+    paddingTop: 8,
+  },
+  coverFooterText: {
+    fontSize: 7.5,
+    color: MUTED,
   },
   coverKicker: {
     fontSize: 8.5,
@@ -638,8 +687,11 @@ const RunningChrome = ({
     <>
       <View style={styles.runningHeader} fixed>
         <View style={styles.runningBrand}>
-          <Image src={`${origin}/logo.png`} style={styles.runningLogo} />
-          <Text style={styles.runningTitle}>CODO · {documentTitle}</Text>
+          <Image
+            src={`${origin}/brand/bugricer-mark-black.png`}
+            style={styles.runningLogo}
+          />
+          <Text style={styles.runningTitle}>BugRicer · {documentTitle}</Text>
         </View>
         <Text style={styles.runningSection}>{sectionTitle}</Text>
       </View>
@@ -689,7 +741,7 @@ const HandbookDocument = ({
     ["Prepared by", preparedBy],
     ["Audience", options.audience],
     ["Scope", options.scopeNote || `Complete catalog · ${total} ${options.itemNoun.plural}`],
-    ["Classification", "Internal — CODO AI Innovations"],
+    ["Classification", "Internal — BugRicer"],
   ];
 
   return (
@@ -701,7 +753,29 @@ const HandbookDocument = ({
       producer="BugRicer"
     >
       <Page size="A4" style={styles.coverPage}>
-        <Image src={`${origin}/letter%20pad%20.png`} style={styles.coverBackground} fixed />
+        <View style={styles.coverLetterhead} fixed>
+          <View style={styles.coverLetterheadRow}>
+            <View style={styles.coverLetterheadBrand}>
+              <Image
+                src={`${origin}/brand/bugricer-mark-black.png`}
+                style={styles.coverLetterheadLogo}
+              />
+              <View>
+                <Text style={styles.coverLetterheadName}>BugRicer</Text>
+                <Text style={styles.coverLetterheadTag}>
+                  Standards handbook
+                </Text>
+              </View>
+            </View>
+            <Text style={{ fontSize: 8, color: MUTED, fontWeight: 700 }}>
+              INTERNAL
+            </Text>
+          </View>
+          <View style={styles.coverLetterheadAccent}>
+            <View style={{ flex: 5, backgroundColor: BRAND_NAVY }} />
+            <View style={{ flex: 1, backgroundColor: BRAND_GREEN }} />
+          </View>
+        </View>
         <Text style={styles.coverKicker}>BugRicer standards handbook</Text>
         <Text style={styles.coverTitle}>{options.documentTitle}</Text>
         <Text style={styles.coverSubtitle}>{options.documentSubtitle}</Text>
@@ -738,6 +812,13 @@ const HandbookDocument = ({
               <Text style={styles.statLabel}>{s.title}</Text>
             </View>
           ))}
+        </View>
+
+        <View style={styles.coverFooter} fixed>
+          <Text style={styles.coverFooterText}>BugRicer · Internal</Text>
+          <Text style={styles.coverFooterText}>
+            Generated {generatedFull} IST
+          </Text>
         </View>
 
         {options.readingGuide.length > 0 ? (

@@ -59,6 +59,7 @@ import {
   isProjectComplianceRequired,
   parseProjectCategories,
   parseProjectPlatforms,
+  projectIsAmc,
   PROJECT_CATEGORY_OPTIONS,
   PROJECT_PLATFORM_OPTIONS,
   sortProjectsByWorkload,
@@ -386,7 +387,8 @@ const Projects = () => {
         const platforms = formatProjectPlatformsLabel(project.platforms);
         const deadlineReminder = getDeadlineTimerReminder(
           project.deadline_date,
-          project.status
+          project.status,
+          { isAmc: projectIsAmc(project) }
         );
         const complianceOn = showProjectCompliance(project);
         const durationDays = computeProjectDurationDays(project);
@@ -1119,16 +1121,11 @@ const Projects = () => {
       cancelled = true;
     };
   }, [pageProjectIds, hasCodoStandards]);
-  const activeProjectsCount = useMemo(
-    () => projects.filter((project) => project.status !== "archived").length,
-    [projects]
-  );
+  // Total badges include archived; list still hides archived unless Status=Archived/search.
+  const activeProjectsCount = useMemo(() => projects.length, [projects]);
   const myProjectsCount = useMemo(
     () =>
-      projects.filter(
-        (project) =>
-          userProjectMemberships[project.id] && project.status !== "archived"
-      ).length,
+      projects.filter((project) => userProjectMemberships[project.id]).length,
     [projects, userProjectMemberships]
   );
   const userProjectsCount =
@@ -1579,6 +1576,8 @@ const Projects = () => {
                 ? "Try adjusting your search criteria or filters to find more projects."
                 : searchQuery
                 ? "We couldn't find any projects matching your search criteria."
+                : currentUser?.role === "admin"
+                ? "No projects are available yet. Create a project to get started."
                 : "You are not a member of any projects yet."}
             </p>
             {hasActiveFilters && (
@@ -1725,7 +1724,8 @@ const Projects = () => {
                       );
                       const timer = getDeadlineTimerReminder(
                         project.deadline_date,
-                        project.status
+                        project.status,
+                        { isAmc: projectIsAmc(project) }
                       );
 
                       return (

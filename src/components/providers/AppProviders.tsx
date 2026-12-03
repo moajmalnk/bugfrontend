@@ -21,6 +21,14 @@ export const CoreProviders = ({ children, queryClient }: AppProvidersProps) => {
     bindNotificationSoundUnlock();
   }, []);
 
+  useEffect(() => {
+    const onLogout = () => {
+      queryClient.clear();
+    };
+    window.addEventListener('bugricer:auth-logout', onLogout);
+    return () => window.removeEventListener('bugricer:auth-logout', onLogout);
+  }, [queryClient]);
+
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipPrimitive.Provider>

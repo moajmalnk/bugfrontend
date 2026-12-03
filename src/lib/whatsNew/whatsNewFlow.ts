@@ -300,7 +300,7 @@ const STEPS: Record<string, WhatsNewStep> = {
     id: "codo",
     path: "/common-codo",
     icon: "codo",
-    title: { en: "Read CODO Rules", ml: "കോഡോ നിയമങ്ങൾ വായിക്കുക" },
+    title: { en: "Read BugRicer Rules", ml: "BugRicer നിയമങ്ങൾ വായിക്കുക" },
     body: {
       en: "Acknowledge the required rules before you continue.",
       ml: "മുന്നോട്ട് പോകുന്നതിന് മുമ്പ് നിർബന്ധിത നിയമങ്ങൾ അംഗീകരിക്കുക.",

@@ -4,6 +4,8 @@ import { PageJumpSelect } from "@/components/pagination/PageJumpSelect";
 import { BugCard } from "@/components/bugs/BugCard";
 import { BulkConvertBar } from "@/components/bugs/BulkConvertBar";
 import { BulkConvertBugsDialog } from "@/components/bugs/BulkConvertBugsDialog";
+import { WebPerformancePromptDialog } from "@/components/projects/WebPerformancePromptDialog";
+import { ProjectOverviewKpiSkeleton } from "@/components/dashboard/OpsKpiCardSkeleton";
 import {
   BugTypeFilterSelect,
   bugMatchesTypeFilter,
@@ -130,8 +132,10 @@ import {
   Share2,
   Shield,
   ShieldCheck,
+  Gauge,
   Smartphone,
   TestTube,
+  TrendingUp,
   User,
   UserCheck,
   Users,
@@ -156,18 +160,6 @@ const ProjectHeaderSkeleton = () => (
     </div>
     <Skeleton className="h-10 w-full md:w-32 mt-4 md:mt-0" />
   </div>
-);
-
-const StatsCardSkeleton = () => (
-  <Card className="flex-1 min-w-[150px]">
-    <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-      <Skeleton className="h-5 w-24" />
-      <Skeleton className="h-4 w-4 rounded-full" />
-    </CardHeader>
-    <CardContent>
-      <Skeleton className="h-8 w-12" />
-    </CardContent>
-  </Card>
 );
 
 const RecentActivitySkeleton = () => (
@@ -3957,6 +3949,7 @@ const ProjectDetails = () => {
   const [members, setMembers] = useState<ProjectUser[]>([]);
   const [admins, setAdmins] = useState<ProjectUser[]>([]);
   const [memberToRemove, setMemberToRemove] = useState<string | null>(null);
+  const [performancePromptOpen, setPerformancePromptOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | "developer" | "tester" | "admin">(
     "all"
@@ -4155,12 +4148,12 @@ const ProjectDetails = () => {
   const activeProjectTab =
     projectTabs.find((tab) => tab.value === activeTab) ?? projectTabs[0];
 
-  // Why: Keep tabs edge-to-edge on a 12-col shell with equal 1fr columns so every role's tab count fills the bar.
+  // Why: Auto-fit with a readable min width so many tabs wrap instead of clipping labels on mid-size desktops.
   const projectTabGridStyle = useMemo(
     () => ({
-      gridTemplateColumns: `repeat(${Math.max(projectTabs.length, 1)}, minmax(0, 1fr))`,
+      gridTemplateColumns: `repeat(auto-fit, minmax(7.75rem, 1fr))`,
     }),
-    [projectTabs.length]
+    []
   );
 
   const fetchProjectDetails = async () => {
@@ -4547,9 +4540,21 @@ const ProjectDetails = () => {
       return retested === null || retested === undefined || String(retested) === "";
     };
 
+    const openBugs = uniqueBugs.filter((bug) =>
+      openBugStatuses.includes(bug.status)
+    );
+    const isRetestDone = (bug: BugType) => {
+      if (bug.status !== "fixed") return false;
+      const retested = bug.tester_retested;
+      return retested !== null && retested !== undefined && String(retested) !== "";
+    };
     return {
-      bugs: uniqueBugs.filter((bug) => openBugStatuses.includes(bug.status)).length,
+      raised: uniqueBugs.length,
+      bugs: openBugs.length,
+      highBugs: openBugs.filter((bug) => bug.priority === "high").length,
+      inProgress: uniqueBugs.filter((bug) => bug.status === "in_progress").length,
       retests: uniqueBugs.filter(isRetestPending).length,
+      verified: uniqueBugs.filter(isRetestDone).length,
       fixes: uniqueBugs.filter(
         (bug) =>
           bug.status === "fixed" ||
@@ -4795,7 +4800,7 @@ const ProjectDetails = () => {
     );
   };
 
-  // Render skeleton loading UI
+  // Render skeleton loading UI — layout-matched to overview KPI cards (no blank flash)
   if (projectAccessState === "checking" || projectAccessState === "denied" || isLoading) {
     return (
       <div
@@ -4806,18 +4811,16 @@ const ProjectDetails = () => {
         <ProjectHeaderSkeleton />
 
         <div className="flex flex-nowrap overflow-x-auto gap-2 md:gap-4 pb-1 mb-4 scrollbar-thin scrollbar-thumb-muted scrollbar-track-transparent">
-          <Skeleton className="h-10 w-28 flex-shrink-0" />
-          <Skeleton className="h-10 w-28 flex-shrink-0" />
-          <Skeleton className="h-10 w-28 flex-shrink-0" />
+          <Skeleton className="h-10 w-28 flex-shrink-0 rounded-xl" />
+          <Skeleton className="h-10 w-28 flex-shrink-0 rounded-xl" />
+          <Skeleton className="h-10 w-28 flex-shrink-0 rounded-xl" />
+          <Skeleton className="h-10 w-24 flex-shrink-0 rounded-xl" />
+          <Skeleton className="h-10 w-24 flex-shrink-0 rounded-xl" />
         </div>
 
-        <div className="grid grid-cols-1 xs:grid-cols-2 lg:grid-cols-3 gap-4">
-          <StatsCardSkeleton />
-          <StatsCardSkeleton />
-          <StatsCardSkeleton />
-        </div>
+        <ProjectOverviewKpiSkeleton />
 
-        <div className="mt-6">
+        <div className="mt-2">
           <RecentActivitySkeleton />
         </div>
       </div>
@@ -4865,6 +4868,17 @@ const ProjectDetails = () => {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      <WebPerformancePromptDialog
+        open={performancePromptOpen}
+        onOpenChange={setPerformancePromptOpen}
+        project={{
+          id: project.id,
+          name: project.name,
+          frontend_domain: project.frontend_domain,
+          vercel_domain: project.vercel_domain,
+        }}
+      />
 
       {/* Project Header - Gradient/Glass style */}
       <div className="relative overflow-hidden rounded-2xl border border-gray-200/60 dark:border-gray-800/60 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm">
@@ -5021,6 +5035,20 @@ const ProjectDetails = () => {
                   >
                     <ShieldCheck className="mr-2 h-4 w-4" /> Compliance
                   </Link>
+                </Button>
+              )}
+              {(currentUser?.role === "admin" ||
+                currentUser?.role === "developer" ||
+                currentUser?.role === "tester") &&
+                parseProjectPlatforms(project.platforms).includes("web") && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="w-full sm:w-auto border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
+                  onClick={() => setPerformancePromptOpen(true)}
+                >
+                  <Gauge className="mr-2 h-4 w-4" /> Performance
                 </Button>
               )}
               {currentUser?.role === "admin" && (
@@ -5196,41 +5224,193 @@ const ProjectDetails = () => {
 
         <TabsContent value="overview">
           <div className="space-y-4 sm:space-y-6">
-            <div className="relative overflow-hidden rounded-2xl border border-gray-200/60 dark:border-gray-800/60 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm">
+            <div className="relative overflow-hidden rounded-2xl border border-gray-200/60 dark:border-gray-800/60 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm min-w-0">
               <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-blue-50/50 via-transparent to-emerald-50/50 dark:from-blue-950/20 dark:via-transparent dark:to-emerald-950/20" />
-              <div className="relative p-4 sm:p-6">
-                <div className="flex flex-col gap-4 xl:flex-row xl:items-center xl:justify-between min-w-0">
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-emerald-600 shadow-lg">
-                        <Code className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <h2 className="text-xl sm:text-2xl xl:text-3xl font-bold tracking-tight text-gray-900 dark:text-white break-words">
-                          Project Overview
-                        </h2>
-                        <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 mt-0.5">
-                          {project.name}
-                        </p>
-                      </div>
-                    </div>
+              <div className="relative p-4 sm:p-6 space-y-5 min-w-0">
+                <div className="flex items-start gap-3 min-w-0">
+                  <div className="flex h-11 w-11 sm:h-12 sm:w-12 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-500 to-emerald-600 shadow-lg">
+                    <Code className="h-5 w-5 sm:h-6 sm:w-6 text-white" />
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-2 sm:gap-3 w-full xl:w-auto xl:min-w-[20rem] shrink-0">
-                    {[
-                      { label: 'Bugs', value: projectTabCounts.bugs, tone: 'text-red-600 dark:text-red-400' },
-                      { label: 'Retests', value: projectTabCounts.retests, tone: 'text-amber-600 dark:text-amber-400' },
-                      { label: 'Fixes', value: projectTabCounts.fixes, tone: 'text-green-600 dark:text-green-400' },
-                      { label: 'Updates', value: projectTabCounts.updates, tone: 'text-indigo-600 dark:text-indigo-400' },
-                      { label: 'Tasks', value: projectTabCounts.tasks, tone: 'text-orange-600 dark:text-orange-400' },
-                      { label: 'Members', value: members.length + admins.length, tone: 'text-emerald-600 dark:text-emerald-400' },
-                    ].map((stat) => (
-                      <div
-                        key={stat.label}
-                        className="rounded-xl border border-gray-200/70 bg-white/70 px-3 py-2 text-center dark:border-gray-700/70 dark:bg-gray-800/50"
+                  <div className="min-w-0 flex-1">
+                    <h2 className="text-xl sm:text-2xl xl:text-3xl font-bold tracking-tight text-gray-900 dark:text-white break-words">
+                      Project Overview
+                    </h2>
+                    <p className="text-xs sm:text-sm text-gray-600 dark:text-gray-400 mt-0.5">
+                      {project.name} · bugs, retests, fixes & team at a glance
+                    </p>
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-3 px-0.5">
+                    <h3 className="text-xs sm:text-sm font-semibold uppercase tracking-wider text-muted-foreground">
+                      Bugs & delivery
+                    </h3>
+                    <span className="text-[11px] text-muted-foreground tabular-nums">
+                      {projectTabCounts.raised.toLocaleString()} raised total
+                    </span>
+                  </div>
+                  <div className="grid gap-3 sm:gap-4 min-w-0 [grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr))] sm:[grid-template-columns:repeat(auto-fill,minmax(11.5rem,1fr))]">
+                    {(
+                      [
+                        {
+                          title: "Raised bugs",
+                          value: projectTabCounts.raised,
+                          hint: "All bugs filed on this project",
+                          icon: Plus,
+                          gradient: "from-orange-500 to-amber-600",
+                          chip: "from-orange-50 to-amber-50 dark:from-orange-950/30 dark:to-amber-950/30 border-orange-200 dark:border-orange-800",
+                          valueClass: "text-orange-700 dark:text-orange-300",
+                          tab: "bugs",
+                        },
+                        {
+                          title: "Open bugs",
+                          value: projectTabCounts.bugs,
+                          hint:
+                            projectTabCounts.highBugs > 0
+                              ? `${projectTabCounts.highBugs} high priority`
+                              : "Pending + in progress",
+                          icon: Bug,
+                          gradient: "from-rose-500 to-red-600",
+                          chip: "from-rose-50 to-red-50 dark:from-rose-950/30 dark:to-red-950/30 border-rose-200 dark:border-rose-800",
+                          valueClass: "text-rose-700 dark:text-rose-300",
+                          tab: "bugs",
+                        },
+                        {
+                          title: "High priority",
+                          value: projectTabCounts.highBugs,
+                          hint:
+                            projectTabCounts.highBugs > 0
+                              ? "Open high-priority bugs"
+                              : "No open high priority",
+                          icon: AlertCircle,
+                          gradient: "from-red-500 to-rose-700",
+                          chip: "from-red-50 to-rose-50 dark:from-red-950/30 dark:to-rose-950/30 border-red-200 dark:border-red-800",
+                          valueClass: "text-red-700 dark:text-red-300",
+                          tab: "bugs",
+                        },
+                        {
+                          title: "In progress",
+                          value: projectTabCounts.inProgress,
+                          hint:
+                            projectTabCounts.inProgress > 0
+                              ? "Actively being worked"
+                              : "Nothing in progress",
+                          icon: TrendingUp,
+                          gradient: "from-sky-500 to-blue-600",
+                          chip: "from-sky-50 to-blue-50 dark:from-sky-950/30 dark:to-blue-950/30 border-sky-200 dark:border-sky-800",
+                          valueClass: "text-sky-700 dark:text-sky-300",
+                          tab: "bugs",
+                        },
+                        {
+                          title: "Retests pending",
+                          value: projectTabCounts.retests,
+                          hint:
+                            projectTabCounts.retests > 0
+                              ? "Awaiting tester verification"
+                              : "No retests waiting",
+                          icon: ClipboardCheck,
+                          gradient: "from-amber-500 to-orange-600",
+                          chip: "from-amber-50 to-orange-50 dark:from-amber-950/30 dark:to-orange-950/30 border-amber-200 dark:border-amber-800",
+                          valueClass: "text-amber-700 dark:text-amber-300",
+                          tab: "retests",
+                        },
+                        {
+                          title: "Verified",
+                          value: projectTabCounts.verified,
+                          hint:
+                            projectTabCounts.retests > 0
+                              ? `${projectTabCounts.retests} still pending retest`
+                              : "Tester-verified fixes",
+                          icon: ShieldCheck,
+                          gradient: "from-violet-500 to-purple-600",
+                          chip: "from-violet-50 to-purple-50 dark:from-violet-950/30 dark:to-purple-950/30 border-violet-200 dark:border-violet-800",
+                          valueClass: "text-violet-700 dark:text-violet-300",
+                          tab: "retests",
+                        },
+                        {
+                          title: "Fixes",
+                          value: projectTabCounts.fixes,
+                          hint: "Fixed · rejected · duplicate",
+                          icon: CheckCircle2,
+                          gradient: "from-emerald-500 to-teal-600",
+                          chip: "from-emerald-50 to-teal-50 dark:from-emerald-950/30 dark:to-teal-950/30 border-emerald-200 dark:border-emerald-800",
+                          valueClass: "text-emerald-700 dark:text-emerald-300",
+                          tab: "fixes",
+                        },
+                        {
+                          title: "Updates",
+                          value: projectTabCounts.updates,
+                          hint: "Project update records",
+                          icon: Bell,
+                          gradient: "from-indigo-500 to-violet-600",
+                          chip: "from-indigo-50 to-violet-50 dark:from-indigo-950/30 dark:to-violet-950/30 border-indigo-200 dark:border-indigo-800",
+                          valueClass: "text-indigo-700 dark:text-indigo-300",
+                          tab: "updates",
+                        },
+                        {
+                          title: "Tasks",
+                          value: projectTabCounts.tasks,
+                          hint: "Shared tasks on this project",
+                          icon: ListChecks,
+                          gradient: "from-orange-500 to-rose-600",
+                          chip: "from-orange-50 to-rose-50 dark:from-orange-950/30 dark:to-rose-950/30 border-orange-200 dark:border-orange-800",
+                          valueClass: "text-orange-700 dark:text-orange-300",
+                          tab: "tasks",
+                        },
+                        {
+                          title: "Members",
+                          value: members.length + admins.length,
+                          hint: `${members.length} members · ${admins.length} admins`,
+                          icon: Users,
+                          gradient: "from-cyan-500 to-blue-600",
+                          chip: "from-cyan-50 to-blue-50 dark:from-cyan-950/30 dark:to-blue-950/30 border-cyan-200 dark:border-cyan-800",
+                          valueClass: "text-cyan-700 dark:text-cyan-300",
+                          tab: "members",
+                        },
+                      ] as const
+                    ).map((card) => (
+                      <button
+                        key={card.title}
+                        type="button"
+                        onClick={() => {
+                          setActiveTab(card.tab);
+                          setSearchParams((prev) => {
+                            const p = new URLSearchParams(prev);
+                            p.set("tab", card.tab);
+                            return p;
+                          });
+                        }}
+                        className={cn(
+                          "group relative overflow-hidden rounded-2xl border bg-gradient-to-br p-3.5 sm:p-5 shadow-sm transition-all duration-300 hover:shadow-lg hover:-translate-y-0.5 text-left w-full min-w-0",
+                          card.chip
+                        )}
                       >
-                        <p className={cn('text-lg sm:text-xl font-bold', stat.tone)}>{stat.value}</p>
-                        <p className="text-[10px] sm:text-xs text-muted-foreground">{stat.label}</p>
-                      </div>
+                        <div className="flex items-start justify-between gap-2 mb-3 min-w-0">
+                          <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide sm:tracking-wider text-gray-500 dark:text-gray-400 leading-snug break-words min-w-0 flex-1 pr-1">
+                            {card.title}
+                          </span>
+                          <div
+                            className={cn(
+                              "p-1.5 sm:p-2 rounded-xl bg-gradient-to-br text-white shadow-md shrink-0",
+                              card.gradient
+                            )}
+                          >
+                            <card.icon className="h-3.5 w-3.5" />
+                          </div>
+                        </div>
+                        <p
+                          className={cn(
+                            "text-2xl sm:text-3xl font-bold tabular-nums tracking-tight break-words",
+                            card.valueClass
+                          )}
+                        >
+                          {card.value.toLocaleString()}
+                        </p>
+                        <p className="text-xs text-muted-foreground mt-1.5 line-clamp-2 break-words font-medium min-h-[1.25rem]">
+                          {card.hint}
+                        </p>
+                      </button>
                     ))}
                   </div>
                 </div>
