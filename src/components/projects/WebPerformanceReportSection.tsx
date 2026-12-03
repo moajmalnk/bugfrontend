@@ -136,6 +136,8 @@ export function WebPerformanceReportSection({
   const [reports, setReports] = useState<WebPerformanceReport[]>([]);
   const [viewerIsSuperAdmin, setViewerIsSuperAdmin] = useState(false);
   const [editWindowHours, setEditWindowHours] = useState(48);
+  const [schemaReady, setSchemaReady] = useState(true);
+  const [setupHint, setSetupHint] = useState<string | null>(null);
 
   const [selectedAuditDate, setSelectedAuditDate] = useState(() =>
     format(new Date(), "yyyy-MM-dd")
@@ -177,6 +179,8 @@ export function WebPerformanceReportSection({
       setReports(data.reports);
       setViewerIsSuperAdmin(data.viewer_is_super_admin);
       setEditWindowHours(data.edit_window_hours);
+      setSchemaReady(data.schema_ready !== false);
+      setSetupHint(data.setup_hint ?? null);
     } catch (err) {
       const description =
         err instanceof Error ? err.message : "Try again after the backend is updated.";
@@ -248,6 +252,16 @@ export function WebPerformanceReportSection({
 
   const handleSave = async () => {
     if (saving || !isValid || editState.locked) return;
+    if (!schemaReady) {
+      toast({
+        title: "Cannot save yet",
+        description:
+          setupHint ||
+          "Run migration 147_project_web_performance_reports.sql on the production database first.",
+        variant: "destructive",
+      });
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
@@ -313,6 +327,16 @@ export function WebPerformanceReportSection({
           that only Super Admin can fill missing fields.
         </p>
       </div>
+
+      {!schemaReady && (
+        <div className="rounded-xl border border-amber-200/80 bg-amber-50/80 px-3 py-2.5 text-xs text-amber-950 dark:border-amber-800/50 dark:bg-amber-950/25 dark:text-amber-100">
+          <p className="font-semibold">Database setup required</p>
+          <p className="mt-1 text-[11px] leading-relaxed opacity-90">
+            {setupHint ||
+              "Run migration 147_project_web_performance_reports.sql on production, then refresh and save."}
+          </p>
+        </div>
+      )}
 
       {existingForDate && !existingForDate.edit_window_open && (
         <div
@@ -541,7 +565,7 @@ export function WebPerformanceReportSection({
       <Button
         type="button"
         className="rounded-xl w-full sm:w-auto"
-        disabled={!isValid || saving || editState.locked}
+        disabled={!isValid || saving || editState.locked || !schemaReady}
         onClick={() => void handleSave()}
       >
         {saving ? (

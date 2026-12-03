@@ -34,6 +34,8 @@ export type WebPerformanceReportListResponse = {
   reports: WebPerformanceReport[];
   viewer_is_super_admin: boolean;
   edit_window_hours: number;
+  schema_ready?: boolean;
+  setup_hint?: string | null;
 };
 
 export type WebPerformanceReportInput = {
