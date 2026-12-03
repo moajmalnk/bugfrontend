@@ -177,9 +177,12 @@ export function WebPerformanceReportSection({
       setReports(data.reports);
       setViewerIsSuperAdmin(data.viewer_is_super_admin);
       setEditWindowHours(data.edit_window_hours);
-    } catch {
+    } catch (err) {
+      const description =
+        err instanceof Error ? err.message : "Try again after the backend is updated.";
       toast({
         title: "Could not load audit reports",
+        description,
         variant: "destructive",
       });
     } finally {

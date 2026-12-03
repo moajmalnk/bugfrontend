@@ -5,6 +5,11 @@ import { BugCard } from "@/components/bugs/BugCard";
 import { BulkConvertBar } from "@/components/bugs/BulkConvertBar";
 import { BulkConvertBugsDialog } from "@/components/bugs/BulkConvertBugsDialog";
 import { WebPerformancePromptDialog } from "@/components/projects/WebPerformancePromptDialog";
+import { useUrlDialogParam } from "@/hooks/useUrlDialogParam";
+import {
+  WEB_PERFORMANCE_URL_PARAM,
+  buildWebPerformanceProjectPath,
+} from "@/lib/webPerformanceProjectUrl";
 import { ProjectOverviewKpiSkeleton } from "@/components/dashboard/OpsKpiCardSkeleton";
 import {
   BugTypeFilterSelect,
@@ -3949,7 +3954,40 @@ const ProjectDetails = () => {
   const [members, setMembers] = useState<ProjectUser[]>([]);
   const [admins, setAdmins] = useState<ProjectUser[]>([]);
   const [memberToRemove, setMemberToRemove] = useState<string | null>(null);
-  const [performancePromptOpen, setPerformancePromptOpen] = useState(false);
+  const lighthouseDialog = useUrlDialogParam(WEB_PERFORMANCE_URL_PARAM);
+  const {
+    value: lighthouseParam,
+    open: openLighthouseParam,
+    close: closeLighthouseParam,
+  } = lighthouseDialog;
+
+  const canUseLighthouse = Boolean(
+    project &&
+      parseProjectPlatforms(project.platforms).includes("web") &&
+      (currentUser?.role === "admin" ||
+        currentUser?.role === "developer" ||
+        currentUser?.role === "tester")
+  );
+
+  const performancePromptOpen =
+    canUseLighthouse &&
+    (lighthouseParam === "1" || lighthouseParam === "open");
+
+  const handleLighthouseOpenChange = (open: boolean) => {
+    if (open) {
+      if (canUseLighthouse) openLighthouseParam("1");
+    } else {
+      closeLighthouseParam();
+    }
+  };
+
+  useEffect(() => {
+    if (!lighthouseParam) return;
+    if (!canUseLighthouse) {
+      closeLighthouseParam();
+    }
+  }, [lighthouseParam, canUseLighthouse, closeLighthouseParam]);
+
   const [searchQuery, setSearchQuery] = useState("");
   const [roleFilter, setRoleFilter] = useState<"all" | "developer" | "tester" | "admin">(
     "all"
@@ -4871,7 +4909,12 @@ const ProjectDetails = () => {
 
       <WebPerformancePromptDialog
         open={performancePromptOpen}
-        onOpenChange={setPerformancePromptOpen}
+        onOpenChange={handleLighthouseOpenChange}
+        sharePath={
+          projectId && currentUser?.role
+            ? buildWebPerformanceProjectPath(currentUser.role, projectId)
+            : undefined
+        }
         currentUser={currentUser}
         project={{
           id: project.id,
@@ -5047,7 +5090,7 @@ const ProjectDetails = () => {
                   variant="outline"
                   size="sm"
                   className="w-full sm:w-auto border-emerald-300 dark:border-emerald-700 hover:bg-emerald-50 dark:hover:bg-emerald-950/40"
-                  onClick={() => setPerformancePromptOpen(true)}
+                  onClick={() => openLighthouseParam("1")}
                 >
                   <Gauge className="mr-2 h-4 w-4" /> Performance
                 </Button>

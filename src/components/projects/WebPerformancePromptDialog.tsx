@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { Check, Copy, ExternalLink, Gauge, Loader2, SquareTerminal, X } from "lucide-react";
+import { Check, Copy, ExternalLink, Gauge, Link2, Loader2, SquareTerminal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -24,6 +24,8 @@ type WebPerformancePromptDialogProps = {
   onOpenChange: (open: boolean) => void;
   project: WebPerformanceProject;
   currentUser?: User | null;
+  /** Relative path including `?lighthouse=1` for shareable modal deep link */
+  sharePath?: string;
 };
 
 /**
@@ -35,15 +37,40 @@ export function WebPerformancePromptDialog({
   onOpenChange,
   project,
   currentUser = null,
+  sharePath,
 }: WebPerformancePromptDialogProps) {
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   const url = useMemo(() => resolveProjectWebUrl(project), [project]);
   const prompt = useMemo(
     () => buildWebPerformanceCursorPrompt(project),
     [project]
   );
+
+  const handleCopyPageLink = async () => {
+    if (!sharePath || copying) return;
+    const absolute =
+      typeof window !== "undefined"
+        ? `${window.location.origin}${sharePath}`
+        : sharePath;
+    try {
+      await copyShareText(absolute);
+      setLinkCopied(true);
+      toast({
+        title: "Link copied",
+        description: "Opens this Lighthouse audit modal for the project.",
+      });
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      toast({
+        title: "Copy failed",
+        description: "Copy the URL from the address bar after opening Performance.",
+        variant: "destructive",
+      });
+    }
+  };
 
   const handleCopy = async () => {
     if (copying) return;
@@ -85,17 +112,36 @@ export function WebPerformancePromptDialog({
             <span className="font-semibold text-foreground">Desktop</span>. Prefer
             100. Audit in Incognito so IndexedDB/cache does not skew scores.
           </DialogDescription>
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="absolute right-3 top-3 h-9 w-9 rounded-xl"
-            title="Close"
-            aria-label="Close"
-            onClick={() => onOpenChange(false)}
-          >
-            <X className="h-4 w-4" />
-          </Button>
+          <div className="absolute right-3 top-3 flex items-center gap-1">
+            {sharePath ? (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="h-9 w-9 rounded-xl"
+                title="Copy shareable link"
+                aria-label="Copy shareable link to Lighthouse modal"
+                onClick={() => void handleCopyPageLink()}
+              >
+                {linkCopied ? (
+                  <Check className="h-4 w-4 text-emerald-600" />
+                ) : (
+                  <Link2 className="h-4 w-4" />
+                )}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="h-9 w-9 rounded-xl"
+              title="Close"
+              aria-label="Close"
+              onClick={() => onOpenChange(false)}
+            >
+              <X className="h-4 w-4" />
+            </Button>
+          </div>
         </DialogHeader>
 
         <div className="px-5 py-4 space-y-4 overflow-y-auto min-h-0 flex-1">
