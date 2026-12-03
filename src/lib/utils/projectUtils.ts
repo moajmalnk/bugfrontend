@@ -730,6 +730,22 @@ export function formValuesToPayload(values: ProjectFormValues): CreateProjectDat
   };
 }
 
+/**
+ * Why: Sidebar badge and the default Projects list exclude archived rows
+ * (matches AdminSidebarCountsController + getAll live non-archived semantics).
+ */
+export function isProjectInSidebarCatalog(
+  project?: { status?: ProjectStatus | string | null } | null
+): boolean {
+  return project?.status !== 'archived';
+}
+
+export function countSidebarCatalogProjects(
+  projects: Array<{ status?: ProjectStatus | string | null }>
+): number {
+  return projects.filter(isProjectInSidebarCatalog).length;
+}
+
 export function getProjectStatusLabel(status: ProjectStatus): string {
   switch (status) {
     case 'active':

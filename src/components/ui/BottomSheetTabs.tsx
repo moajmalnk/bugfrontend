@@ -26,8 +26,13 @@ export type BottomSheetTabsProps = {
   onValueChange: (value: string) => void;
   title?: string;
   description?: string;
-  /** Show full tab row from this breakpoint up. Prefer `xl` when a sidebar is present. */
-  desktopBreakpoint?: "lg" | "xl";
+  /** Show full tab row from this breakpoint up. Prefer `xl`/`2xl` when a sidebar is present. */
+  desktopBreakpoint?: "lg" | "xl" | "2xl";
+  /**
+   * Keep desktop tabs on one row (horizontal scroll) instead of a multi-row grid.
+   * Use when many tabs would wrap at mid-width desktops.
+   */
+  singleDesktopRow?: boolean;
   /** Extra classes for the desktop TabsList grid (e.g. grid-cols-5). */
   desktopGridClassName?: string;
   /** Tab bar underlay gradient (list-page pages often tint by product). */
@@ -54,6 +59,7 @@ export function BottomSheetTabs({
   desktopGridClassName,
   underlayClassName = "from-gray-50/50 to-blue-50/50 dark:from-gray-800/50 dark:to-blue-900/50",
   sheetLayout = "list",
+  singleDesktopRow = false,
   className,
 }: BottomSheetTabsProps) {
   const [open, setOpen] = useState(false);
@@ -61,9 +67,22 @@ export function BottomSheetTabs({
   const ActiveIcon = active?.icon;
 
   const mobileOnly =
-    desktopBreakpoint === "xl" ? "xl:hidden" : "lg:hidden";
-  const desktopOnly =
-    desktopBreakpoint === "xl" ? "hidden xl:grid" : "hidden lg:grid";
+    desktopBreakpoint === "2xl"
+      ? "2xl:hidden"
+      : desktopBreakpoint === "xl"
+        ? "xl:hidden"
+        : "lg:hidden";
+  const desktopOnly = singleDesktopRow
+    ? desktopBreakpoint === "2xl"
+      ? "hidden 2xl:flex"
+      : desktopBreakpoint === "xl"
+        ? "hidden xl:flex"
+        : "hidden lg:flex"
+    : desktopBreakpoint === "2xl"
+      ? "hidden 2xl:grid"
+      : desktopBreakpoint === "xl"
+        ? "hidden xl:grid"
+        : "hidden lg:grid";
 
   const select = (next: string) => {
     onValueChange(next);
@@ -129,7 +148,9 @@ export function BottomSheetTabs({
           className={cn(
             "h-auto min-h-14 w-full gap-1 bg-transparent p-1",
             desktopOnly,
-            gridClass
+            singleDesktopRow
+              ? "flex-nowrap overflow-x-auto hide-scrollbar"
+              : gridClass
           )}
         >
           {items.map((tab) => {
@@ -139,7 +160,12 @@ export function BottomSheetTabs({
               <TabsTrigger
                 key={tab.value}
                 value={tab.value}
-                className="flex h-12 min-w-0 items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-semibold transition-all duration-300 data-[state=active]:border data-[state=active]:border-gray-200 data-[state=active]:bg-white data-[state=active]:shadow-lg dark:data-[state=active]:border-gray-700 dark:data-[state=active]:bg-gray-800 sm:gap-2 sm:px-2 sm:text-base"
+                className={cn(
+                  "flex h-12 items-center justify-center gap-1.5 rounded-xl px-1 text-sm font-semibold transition-all duration-300 data-[state=active]:border data-[state=active]:border-gray-200 data-[state=active]:bg-white data-[state=active]:shadow-lg dark:data-[state=active]:border-gray-700 dark:data-[state=active]:bg-gray-800 sm:gap-2 sm:px-2 sm:text-base",
+                  singleDesktopRow
+                    ? "min-w-[7.25rem] shrink-0"
+                    : "min-w-0"
+                )}
               >
                 {Icon ? <Icon className="h-4 w-4 shrink-0 sm:h-5 sm:w-5" /> : null}
                 <span className="truncate">

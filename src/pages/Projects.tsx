@@ -48,9 +48,11 @@ import {
 import { formatLocalDate } from "@/lib/utils/dateUtils";
 import { canAccessCodoStandards, canReportBug, cn } from "@/lib/utils";
 import {
+  countSidebarCatalogProjects,
   computeProjectDurationDays,
   deadlineTimerToneClass,
   formatProjectDate,
+  isProjectInSidebarCatalog,
   formatProjectDateTime,
   formatProjectHoursDisplay,
   formatProjectTime,
@@ -64,6 +66,7 @@ import {
   PROJECT_PLATFORM_OPTIONS,
   sortProjectsByWorkload,
 } from "@/lib/utils/projectUtils";
+import { notifyAdminNavCountsChanged } from "@/services/adminNavCountsService";
 import { Project, projectService } from "@/services/projectService";
 import { complianceService } from "@/services/complianceService";
 import { userService } from "@/services/userService";
@@ -658,6 +661,7 @@ const Projects = () => {
       setProjectUpdatesCount(updatesCounts);
       setProjectUpdatesApprovedCount(updatesApprovedCounts);
       setProjectUpdatesDoneCount(updatesDoneCounts);
+      notifyAdminNavCountsChanged();
     } catch (error) {
       toast({
         title: "Error",
@@ -883,6 +887,7 @@ const Projects = () => {
           setProjects((prevProjects) =>
             prevProjects.filter((p) => p.id !== projectToUndo.id)
           );
+          notifyAdminNavCountsChanged();
 
           toast({
             title: "Project Deleted",
@@ -995,6 +1000,7 @@ const Projects = () => {
           setProjects((prevProjects) =>
             prevProjects.filter((p) => p.id !== projectId)
           );
+          notifyAdminNavCountsChanged();
 
           // Clear the project to delete state
           setProjectToDelete(null);
@@ -1121,11 +1127,16 @@ const Projects = () => {
       cancelled = true;
     };
   }, [pageProjectIds, hasCodoStandards]);
-  // Total badges include archived; list still hides archived unless Status=Archived/search.
-  const activeProjectsCount = useMemo(() => projects.length, [projects]);
+  const activeProjectsCount = useMemo(
+    () => countSidebarCatalogProjects(projects),
+    [projects]
+  );
   const myProjectsCount = useMemo(
     () =>
-      projects.filter((project) => userProjectMemberships[project.id]).length,
+      projects.filter(
+        (project) =>
+          userProjectMemberships[project.id] && isProjectInSidebarCatalog(project)
+      ).length,
     [projects, userProjectMemberships]
   );
   const userProjectsCount =

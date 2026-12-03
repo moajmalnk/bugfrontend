@@ -51,14 +51,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerHeader,
-  DrawerTitle,
-  DrawerTrigger,
-} from "@/components/ui/drawer";
+import { BottomSheetTabs } from "@/components/ui/BottomSheetTabs";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
   Select,
@@ -4005,8 +3998,6 @@ const ProjectDetails = () => {
   const [submittingTask, setSubmittingTask] = useState(false);
   const [selectedTask, setSelectedTask] = useState<SharedTask | null>(null);
   const [activeDetailTab, setActiveDetailTab] = useState<'details' | 'members'>('details');
-  const [isMobileTabSelectorOpen, setIsMobileTabSelectorOpen] = useState(false);
-
   // Bugs tab filters and pagination (sync with URL)
   const [bugSearch, setBugSearch] = useState(searchParams.get("q") || "");
   const [bugStatus, setBugStatus] = useState<string>(searchParams.get("status") || "pending");
@@ -4182,17 +4173,6 @@ const ProjectDetails = () => {
     ];
     return tabs;
   }, [currentUser?.role]);
-
-  const activeProjectTab =
-    projectTabs.find((tab) => tab.value === activeTab) ?? projectTabs[0];
-
-  // Why: Auto-fit with a readable min width so many tabs wrap instead of clipping labels on mid-size desktops.
-  const projectTabGridStyle = useMemo(
-    () => ({
-      gridTemplateColumns: `repeat(auto-fit, minmax(7.75rem, 1fr))`,
-    }),
-    []
-  );
 
   const fetchProjectDetails = async () => {
     try {
@@ -4603,6 +4583,27 @@ const ProjectDetails = () => {
       tasks: sharedTasks.length,
     };
   }, [bugs, updates, sharedTasks]);
+
+  const projectBottomSheetTabs = useMemo(
+    () =>
+      projectTabs.map((tab) => {
+        const count =
+          projectTabCounts[tab.value as keyof typeof projectTabCounts];
+        const countClassName = PROJECT_TAB_COUNT_STYLES[tab.value];
+        return {
+          value: tab.value,
+          label: tab.label,
+          icon: tab.icon,
+          ...(count !== undefined
+            ? {
+                count,
+                ...(countClassName ? { countClassName } : {}),
+              }
+            : {}),
+        };
+      }),
+    [projectTabs, projectTabCounts]
+  );
 
   const memberStats = useMemo(() => {
     const stats: Record<string, { bugs: number; fixes: number }> = {};
@@ -5129,141 +5130,24 @@ const ProjectDetails = () => {
         }}
         className="w-full"
       >
-        <div className="relative mb-4">
-          <div className="absolute inset-0 bg-gradient-to-r from-gray-50/50 to-blue-50/50 dark:from-gray-800/50 dark:to-blue-900/50 rounded-2xl"></div>
-          <div className="relative bg-white/60 dark:bg-gray-900/60 backdrop-blur-sm border border-gray-200/50 dark:border-gray-700/50 rounded-2xl p-1.5">
-            {projectTabs.length > 2 ? (
-              <>
-                <Drawer
-                  open={isMobileTabSelectorOpen}
-                  onOpenChange={setIsMobileTabSelectorOpen}
-                >
-                  <div className="xl:hidden p-0.5">
-                    <DrawerTrigger asChild>
-                      <Button
-                        type="button"
-                        variant="outline"
-                        className="w-full h-12 rounded-2xl justify-between border-gray-200/70 dark:border-gray-700/70 bg-white/70 dark:bg-gray-800/70"
-                      >
-                        <span className="flex items-center gap-2 text-sm font-semibold">
-                          {activeProjectTab?.icon && (
-                            <activeProjectTab.icon className="h-4 w-4" />
-                          )}
-                          {activeProjectTab?.label}
-                        </span>
-                        <ChevronDown className="h-4 w-4 opacity-70" />
-                      </Button>
-                    </DrawerTrigger>
-                  </div>
-
-                  <DrawerContent className="xl:hidden rounded-t-3xl border-gray-200/70 dark:border-gray-800/70 bg-white/95 dark:bg-gray-900/95 backdrop-blur-sm">
-                    <DrawerHeader className="text-left pb-2">
-                      <DrawerTitle className="text-2xl font-bold text-gray-900 dark:text-white">
-                        Select Section
-                      </DrawerTitle>
-                      <DrawerDescription>
-                        Navigate to different project areas
-                      </DrawerDescription>
-                    </DrawerHeader>
-                    <div className="px-4 pb-6 space-y-3 max-h-[65vh] overflow-y-auto">
-                      {projectTabs.map((tab) => {
-                        const isActive = activeTab === tab.value;
-                        return (
-                          <Button
-                            key={tab.value}
-                            type="button"
-                            variant="ghost"
-                            onClick={() => {
-                              setActiveTab(tab.value);
-                              setSearchParams((prev) => {
-                                const p = new URLSearchParams(prev);
-                                p.set("tab", tab.value);
-                                return p as any;
-                              });
-                              setIsMobileTabSelectorOpen(false);
-                            }}
-                            className={`w-full h-auto min-h-20 rounded-3xl px-4 py-4 flex items-center justify-between ${
-                              isActive
-                                ? "bg-gradient-to-r from-orange-500 to-red-600 text-white hover:from-orange-500 hover:to-red-600"
-                                : "bg-gray-100/80 dark:bg-gray-800/80 text-gray-900 dark:text-gray-100 hover:bg-gray-200/80 dark:hover:bg-gray-700/80"
-                            }`}
-                          >
-                            <span className="flex items-center gap-3">
-                              <span
-                                className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
-                                  isActive
-                                    ? "bg-white/20 text-white"
-                                    : "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-200"
-                                }`}
-                              >
-                                <tab.icon className="h-5 w-5" />
-                              </span>
-                              <span className="text-lg font-semibold">{tab.label}</span>
-                            </span>
-                            <span
-                              className={`inline-flex h-10 w-10 items-center justify-center rounded-full ${
-                                isActive
-                                  ? "bg-gray-950 text-white"
-                                  : "bg-gray-200 dark:bg-gray-700 text-gray-700 dark:text-gray-100"
-                              }`}
-                            >
-                              {isActive ? (
-                                <Check className="h-5 w-5" />
-                              ) : projectTabCounts[tab.value as keyof typeof projectTabCounts] !== undefined ? (
-                                <span className="text-sm font-bold tabular-nums">
-                                  {projectTabCounts[tab.value as keyof typeof projectTabCounts]}
-                                </span>
-                              ) : (
-                                <ChevronDown className="h-4 w-4 -rotate-90 opacity-80" />
-                              )}
-                            </span>
-                          </Button>
-                        );
-                      })}
-                    </div>
-                  </DrawerContent>
-                </Drawer>
-
-                <div className="hidden xl:grid grid-cols-12 gap-1 sm:gap-2 w-full min-w-0">
-                  <TabsList
-                    className="col-span-12 grid w-full h-auto min-h-0 gap-1 sm:gap-2 p-0 bg-transparent"
-                    style={projectTabGridStyle}
-                  >
-                    {projectTabs.map((tab) => (
-                      <TabsTrigger
-                        key={tab.value}
-                        value={tab.value}
-                        className="font-semibold h-9 sm:h-10 py-0 w-full min-w-0 border border-transparent data-[state=active]:bg-white data-[state=active]:shadow-md data-[state=active]:border-gray-200 dark:data-[state=active]:bg-gray-800 dark:data-[state=active]:border-gray-700 rounded-xl transition-all duration-300 whitespace-nowrap px-2 sm:px-3 text-xs sm:text-sm inline-flex items-center justify-center cursor-pointer pointer-events-auto"
-                      >
-                        <tab.icon className="h-3.5 w-3.5 sm:h-4 sm:w-4 mr-1 sm:mr-1.5 flex-shrink-0" />
-                        <span className="truncate leading-none">{tab.label}</span>
-                        {renderProjectTabBadge(tab.value)}
-                      </TabsTrigger>
-                    ))}
-                  </TabsList>
-                </div>
-              </>
-            ) : (
-              <div className="grid grid-cols-12 gap-1 sm:gap-2 md:gap-3 w-full min-w-0">
-                <TabsList
-                  className="col-span-12 grid w-full h-auto min-h-0 gap-1 sm:gap-2 md:gap-3 p-0 bg-transparent"
-                  style={projectTabGridStyle}
-                >
-                  {projectTabs.map((tab) => (
-                    <TabsTrigger
-                      key={tab.value}
-                      value={tab.value}
-                      className="font-semibold h-9 sm:h-10 py-0 w-full min-w-0 border border-transparent data-[state=active]:bg-white data-[state=active]:shadow-md data-[state=active]:border-gray-200 dark:data-[state=active]:bg-gray-800 dark:data-[state=active]:border-gray-700 rounded-xl transition-all duration-300 whitespace-nowrap px-2 sm:px-3 text-xs sm:text-sm inline-flex items-center justify-center cursor-pointer pointer-events-auto"
-                    >
-                      <tab.icon className="h-3 w-3 sm:h-4 sm:w-4 mr-1 sm:mr-2 flex-shrink-0" />
-                      <span className="truncate leading-none">{tab.label}</span>
-                      {renderProjectTabBadge(tab.value)}
-                    </TabsTrigger>
-                  ))}
-                </TabsList>
-              </div>
-            )}
-          </div>
+        <div className="relative mb-4 w-full min-w-0">
+          <BottomSheetTabs
+            items={projectBottomSheetTabs}
+            value={activeTab}
+            onValueChange={(val) => {
+              setActiveTab(val);
+              setSearchParams((prev) => {
+                const p = new URLSearchParams(prev);
+                p.set("tab", val);
+                return p as any;
+              });
+            }}
+            title="Select Section"
+            description="Navigate to different project areas"
+            desktopBreakpoint="2xl"
+            singleDesktopRow={projectTabs.length > 5}
+            className="mb-0"
+          />
         </div>
 
         <TabsContent value="overview">

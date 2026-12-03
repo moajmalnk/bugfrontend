@@ -4,7 +4,11 @@ import {
   matchesComplianceFilter,
 } from '@/lib/codo/complianceStatus';
 import type { Project } from '@/lib/utils/projectUtils';
-import { isProjectComplianceRequired } from '@/lib/utils/projectUtils';
+import {
+  countSidebarCatalogProjects,
+  isProjectComplianceRequired,
+  isProjectInSidebarCatalog,
+} from '@/lib/utils/projectUtils';
 import { ENV } from '@/lib/env';
 import { userService } from '@/services/userService';
 import { clientService } from '@/services/clientService';
@@ -59,15 +63,17 @@ function currentTokenPayload(): { user_id?: string; role?: string } | null {
   }
 }
 
-function assignedProjectCount(projects: Array<{ members?: unknown[] }>, userId: string): number {
-  return projects.filter((project) =>
-    (project.members || []).some((member) => {
-      if (member && typeof member === 'object') {
-        const rec = member as { user_id?: unknown; id?: unknown };
-        return String(rec.user_id ?? rec.id ?? '') === userId;
-      }
-      return String(member) === userId;
-    })
+function assignedProjectCount(projects: Array<{ members?: unknown[]; status?: string }>, userId: string): number {
+  return projects.filter(
+    (project) =>
+      isProjectInSidebarCatalog(project) &&
+      (project.members || []).some((member) => {
+        if (member && typeof member === 'object') {
+          const rec = member as { user_id?: unknown; id?: unknown };
+          return String(rec.user_id ?? rec.id ?? '') === userId;
+        }
+        return String(member) === userId;
+      })
   ).length;
 }
 
@@ -235,7 +241,7 @@ async function fetchAdminNavCountsFallback(): Promise<AdminNavCounts> {
       .getProjects()
       .then((projects) => {
         counts.projects = isAdmin
-          ? projects.length
+          ? countSidebarCatalogProjects(projects)
           : assignedProjectCount(projects, userId);
       })
       .catch(() => {}),
