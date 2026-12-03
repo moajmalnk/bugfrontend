@@ -16,11 +16,14 @@ import {
   type WebPerformanceProject,
 } from "@/lib/webPerformancePrompts";
 import { cn } from "@/lib/utils";
+import type { User } from "@/types";
+import { WebPerformanceReportSection } from "@/components/projects/WebPerformanceReportSection";
 
 type WebPerformancePromptDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   project: WebPerformanceProject;
+  currentUser?: User | null;
 };
 
 /**
@@ -31,6 +34,7 @@ export function WebPerformancePromptDialog({
   open,
   onOpenChange,
   project,
+  currentUser = null,
 }: WebPerformancePromptDialogProps) {
   const [copying, setCopying] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -67,7 +71,7 @@ export function WebPerformancePromptDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         showCloseButton={false}
-        className="max-w-[720px] w-[calc(100%-1.5rem)] rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0 flex flex-col"
+        className="max-w-[760px] w-[calc(100%-1.5rem)] rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0 flex flex-col"
       >
         <DialogHeader className="relative shrink-0 px-5 pt-5 pb-3 pr-14 border-b border-border/60">
           <DialogTitle className="flex items-center gap-2 text-lg">
@@ -130,6 +134,13 @@ export function WebPerformancePromptDialog({
             re-run in a fresh Incognito window. Warm cache / logged-in storage can
             hide real loading problems and inflate Performance scores.
           </div>
+
+          {project.id ? (
+            <WebPerformanceReportSection
+              projectId={project.id}
+              currentUser={currentUser}
+            />
+          ) : null}
 
           {url ? (
             <div className="flex flex-wrap items-center gap-2">

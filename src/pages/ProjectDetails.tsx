@@ -4872,6 +4872,7 @@ const ProjectDetails = () => {
       <WebPerformancePromptDialog
         open={performancePromptOpen}
         onOpenChange={setPerformancePromptOpen}
+        currentUser={currentUser}
         project={{
           id: project.id,
           name: project.name,

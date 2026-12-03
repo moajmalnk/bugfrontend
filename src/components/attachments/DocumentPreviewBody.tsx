@@ -57,7 +57,7 @@ function FastVideoPreview({ url, fileName }: { url: string; fileName: string }) 
   );
 }
 
-function DocumentTextPreview({ url }: { url: string }) {
+function DocumentTextPreview({ url, fileName }: { url: string; fileName: string }) {
   const [text, setText] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
 
@@ -66,17 +66,16 @@ function DocumentTextPreview({ url }: { url: string }) {
     setText(null);
     setFailed(false);
 
-    fetch(url)
-      .then((response) => {
-        if (!response.ok) throw new Error('bad response');
-        return response.text();
-      })
-      .then((value) => {
+    void (async () => {
+      try {
+        const blob = await fetchAttachmentBlob(url);
+        if (cancelled) return;
+        const value = await blob.text();
         if (!cancelled) setText(value);
-      })
-      .catch(() => {
+      } catch {
         if (!cancelled) setFailed(true);
-      });
+      }
+    })();
 
     return () => {
       cancelled = true;
@@ -85,18 +84,38 @@ function DocumentTextPreview({ url }: { url: string }) {
 
   if (failed) {
     return (
-      <p className="px-4 py-8 text-center text-sm text-muted-foreground">
-        Could not load a text preview. Use “Open in new tab” or Download.
-      </p>
+      <div className="flex flex-col items-center gap-3 px-4 py-10 text-center">
+        <FileText className="h-12 w-12 text-muted-foreground opacity-60" />
+        <p className="text-sm text-muted-foreground max-w-sm">
+          Could not load a text preview. Use Open in new tab or Download.
+        </p>
+        <Button
+          type="button"
+          variant="outline"
+          className="rounded-xl"
+          onClick={() => window.open(url, '_blank', 'noopener,noreferrer')}
+        >
+          <ExternalLink className="mr-2 h-4 w-4" />
+          Open file
+        </Button>
+      </div>
     );
   }
 
   if (text === null) {
-    return <p className="py-8 text-center text-sm text-muted-foreground">Loading…</p>;
+    return (
+      <div className="flex min-h-[calc(100vh-12rem)] flex-col items-center justify-center gap-3 px-4 py-10">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+        <p className="text-sm text-muted-foreground">Loading file…</p>
+      </div>
+    );
   }
 
   return (
-    <pre className="m-3 max-h-[calc(100vh-12rem)] overflow-auto whitespace-pre-wrap rounded-md border bg-muted/40 p-4 font-mono text-xs sm:text-sm">
+    <pre
+      aria-label={fileName}
+      className="m-3 sm:m-4 max-h-[calc(100vh-12rem)] overflow-auto whitespace-pre-wrap break-words rounded-xl border border-border/60 bg-muted/30 p-4 sm:p-5 font-mono text-xs sm:text-sm text-foreground"
+    >
       {text}
     </pre>
   );
@@ -221,7 +240,7 @@ export function DocumentPreviewBody({ url, fileName }: { url: string; fileName: 
   }
 
   if (kind === 'text') {
-    return <DocumentTextPreview url={url} />;
+    return <DocumentTextPreview url={url} fileName={fileName} />;
   }
 
   return (
