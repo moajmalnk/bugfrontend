@@ -2,6 +2,40 @@ import { ENV } from '@/lib/env';
 
 export type DocumentPreviewKind = 'pdf' | 'image' | 'video' | 'audio' | 'text' | 'none';
 
+type AttachmentMeta = {
+  file_type?: string | null;
+  file_name?: string | null;
+};
+
+/**
+ * Why: `.webm` is used for both voice notes (audio/webm) and screen recordings
+ * (video/webm). Prefer MIME; only treat bare `.webm` as audio when the name
+ * looks like a voice note — otherwise videos open/download correctly on retest.
+ */
+export function isAudioAttachmentMeta(att: AttachmentMeta): boolean {
+  const mime = String(att.file_type || '').toLowerCase();
+  const name = String(att.file_name || '');
+  if (mime.startsWith('video/')) return false;
+  if (mime.startsWith('audio/')) return true;
+  if (/\.(wav|mp3|m4a|ogg)$/i.test(name)) return true;
+  if (/\.webm$/i.test(name)) {
+    return /voice|audio|recording/i.test(name);
+  }
+  return false;
+}
+
+export function isVideoAttachmentMeta(att: AttachmentMeta): boolean {
+  const mime = String(att.file_type || '').toLowerCase();
+  const name = String(att.file_name || '');
+  if (mime.startsWith('audio/')) return false;
+  if (mime.startsWith('video/')) return true;
+  if (/\.(mp4|mov|avi|mkv|m4v)$/i.test(name)) return true;
+  if (/\.webm$/i.test(name)) {
+    return !/voice|audio|recording/i.test(name);
+  }
+  return false;
+}
+
 export function buildAttachmentUrl(filePath: string, fileName?: string): string {
   const apiBaseUrl = ENV.API_URL.replace(/\/$/, '');
   const base = `${apiBaseUrl}/get_attachment.php?path=${encodeURIComponent(filePath)}`;

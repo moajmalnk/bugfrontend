@@ -27,7 +27,11 @@ import { MalayalamVoiceToolbar } from "@/components/ui/MalayalamVoiceToolbar";
 import { useMalayalamToggle } from "@/hooks/useMalayalamToggle";
 import { Bug } from "@/types";
 import { ENV } from "@/lib/env";
-import { downloadAttachmentFile } from "@/lib/attachmentUtils";
+import {
+  downloadAttachmentFile,
+  isAudioAttachmentMeta,
+  isVideoAttachmentMeta,
+} from "@/lib/attachmentUtils";
 import { AttachmentShareButton } from "@/components/bugs/details/AttachmentShareButton";
 import { WhatsAppVoiceMessage } from "@/components/voice/WhatsAppVoiceMessage";
 import { cn } from "@/lib/utils";
@@ -174,10 +178,7 @@ export function BugContentCards({ bug, onBugUpdated }: BugContentCardsProps) {
     const missing: BugAttachmentItem[] = [];
 
     for (const attachment of bug.attachments) {
-      const isAudio =
-        attachment.file_type?.startsWith("audio/") ||
-        !!attachment.file_name?.match(/\.(wav|mp3|m4a|ogg|webm)$/i);
-      if (!isAudio) continue;
+      if (!isAudioAttachmentMeta(attachment)) continue;
 
       const stored = attachment.duration;
       if (typeof stored === "number" && Number.isFinite(stored) && stored > 0) {
@@ -272,9 +273,7 @@ export function BugContentCards({ bug, onBugUpdated }: BugContentCardsProps) {
   const isVideoAttachment = (attachment: {
     file_type?: string;
     file_name?: string;
-  }) =>
-    attachment.file_type?.startsWith("video/") ||
-    !!attachment.file_name?.match(/\.(mp4|webm|mov|avi|mkv|m4v)$/i);
+  }) => isVideoAttachmentMeta(attachment);
 
   const openScreenshotViewer = (index: number) => {
     setSelectedScreenshotIndex(index);
@@ -363,10 +362,8 @@ export function BugContentCards({ bug, onBugUpdated }: BugContentCardsProps) {
       att.file_name?.match(/\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i)
   );
 
-  const voiceNotes = finalAttachments.filter(
-    (att) =>
-      att.file_type?.startsWith("audio/") ||
-      att.file_name?.match(/\.(wav|mp3|m4a|ogg|webm)$/i)
+  const voiceNotes = finalAttachments.filter((att) =>
+    isAudioAttachmentMeta(att)
   );
 
   const otherFiles = finalAttachments.filter(
@@ -374,11 +371,7 @@ export function BugContentCards({ bug, onBugUpdated }: BugContentCardsProps) {
       !(
         att.file_type?.startsWith("image/") ||
         att.file_name?.match(/\.(jpg|jpeg|png|gif|webp|bmp|svg)$/i)
-      ) &&
-      !(
-        att.file_type?.startsWith("audio/") ||
-        att.file_name?.match(/\.(wav|mp3|m4a|ogg|webm)$/i)
-      )
+      ) && !isAudioAttachmentMeta(att)
   );
 
   return (

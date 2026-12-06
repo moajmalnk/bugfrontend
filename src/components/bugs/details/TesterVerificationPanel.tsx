@@ -12,6 +12,11 @@ import {
 import { Bug, BugLevel } from "@/types";
 import { apiClient } from "@/lib/axios";
 import { ENV } from "@/lib/env";
+import {
+  downloadAttachmentFile,
+  isAudioAttachmentMeta,
+  isVideoAttachmentMeta,
+} from "@/lib/attachmentUtils";
 import { cn } from "@/lib/utils";
 import { formatRetestSummary, triState } from "@/lib/verificationUtils";
 import { notifyAdminNavCountsChanged } from "@/services/adminNavCountsService";
@@ -62,10 +67,7 @@ function isImageAttachment(att: { file_type?: string; file_name?: string }): boo
 }
 
 function isAudioAttachment(att: { file_type?: string; file_name?: string }): boolean {
-  return (
-    String(att.file_type || "").startsWith("audio/") ||
-    /\.(wav|mp3|m4a|ogg|webm)$/i.test(att.file_name || "")
-  );
+  return isAudioAttachmentMeta(att);
 }
 
 function YesNoButtons({
@@ -188,8 +190,14 @@ export function TesterVerificationPanel({ bug, onUpdated }: TesterVerificationPa
 
   const existingScreenshots = verificationAttachments.filter(isImageAttachment);
   const existingVoice = verificationAttachments.filter(isAudioAttachment);
+  const existingVideos = verificationAttachments.filter(
+    (att) => !isImageAttachment(att) && isVideoAttachmentMeta(att)
+  );
   const existingFiles = verificationAttachments.filter(
-    (att) => !isImageAttachment(att) && !isAudioAttachment(att)
+    (att) =>
+      !isImageAttachment(att) &&
+      !isAudioAttachment(att) &&
+      !isVideoAttachmentMeta(att)
   );
 
   const dirty =
@@ -417,17 +425,31 @@ export function TesterVerificationPanel({ bug, onUpdated }: TesterVerificationPa
               }}
             />
           ))}
-          {existingFiles.map((att) => (
-            <a
+          {[...existingVideos, ...existingFiles].map((att) => (
+            <button
               key={att.id}
-              href={`${apiBaseUrl}/get_attachment.php?path=${encodeURIComponent(att.file_path)}&name=${encodeURIComponent(att.file_name)}`}
-              target="_blank"
-              rel="noreferrer"
-              className="flex items-center gap-2 text-sm text-sky-600 dark:text-sky-400 hover:underline"
+              type="button"
+              className="flex items-center gap-2 text-sm text-sky-600 dark:text-sky-400 hover:underline text-left"
+              onClick={() => {
+                void downloadAttachmentFile(
+                  att.file_path,
+                  att.file_name,
+                  bug.id
+                ).catch(() => {
+                  toast({
+                    title: "Download failed",
+                    description: "Could not download this attachment.",
+                    variant: "destructive",
+                  });
+                });
+              }}
             >
-              <Paperclip className="h-3.5 w-3.5" />
-              {att.file_name}
-            </a>
+              <Paperclip className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">
+                {isVideoAttachmentMeta(att) ? "Video · " : ""}
+                {att.file_name}
+              </span>
+            </button>
           ))}
         </div>
       )}

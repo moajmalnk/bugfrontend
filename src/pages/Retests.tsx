@@ -58,6 +58,19 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 
 const FIXED_STATUS = "fixed";
 const RETEST_PENDING = "retest_pending";
+const VALID_RETEST_TABS = new Set(["my-retests", "all-retests"]);
+
+/**
+ * Why: Sidebar/deep links sometimes use `Tab` (capital T) or `tab=retests`.
+ * Without normalizing, My Retests never activates and Radix shows a blank pane.
+ */
+function resolveRetestsTab(params: URLSearchParams): string {
+  const raw =
+    params.get("tab") ?? params.get("Tab") ?? "all-retests";
+  const normalized = String(raw).trim().toLowerCase();
+  if (normalized === "retests") return "all-retests";
+  return VALID_RETEST_TABS.has(normalized) ? normalized : "all-retests";
+}
 
 const TableRowSkeleton = () => (
   <TableRow>
@@ -202,8 +215,9 @@ const Retests = () => {
   const location = useLocation();
   const listFromState = listReturnState(location.pathname, location.search);
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get("tab") || "all-retests";
-  const [activeTab, setActiveTab] = useState(initialTab);
+  const [activeTab, setActiveTab] = useState(() =>
+    resolveRetestsTab(searchParams)
+  );
 
   const [filters, setFilter, clearFilters] = usePersistedFilters(
     "retests",
@@ -244,14 +258,40 @@ const Retests = () => {
   }, [searchTerm]);
 
   useEffect(() => {
-    const urlTab = searchParams.get("tab") || "all-retests";
+    const urlTab = resolveRetestsTab(searchParams);
     if (urlTab !== activeTab) setActiveTab(urlTab);
+    // Normalize capital-T / legacy query keys so refresh keeps My/All in sync.
+    const hasLegacyTab = searchParams.has("Tab");
+    const rawTab = searchParams.get("tab");
+    const needsRewrite =
+      hasLegacyTab ||
+      (rawTab != null && resolveRetestsTab(searchParams) !== rawTab);
+    if (needsRewrite) {
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          p.delete("Tab");
+          p.set("tab", urlTab);
+          return p;
+        },
+        { replace: true }
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
+  // Why: My Retests is always "bugs I reported" — drop a stale All-tab reporter filter.
+  useEffect(() => {
+    if (activeTab === "my-retests" && reporterFilter !== "all") {
+      setFilter("reporterFilter", "all");
+    }
+  }, [activeTab, reporterFilter, setFilter]);
+
   const reporterIdForQuery =
     activeTab === "my-retests"
-      ? currentUser?.id
+      ? currentUser?.id != null
+        ? String(currentUser.id)
+        : undefined
       : reporterFilter !== "all"
         ? reporterFilter
         : undefined;
@@ -286,7 +326,7 @@ const Retests = () => {
         bugTypeId: bugTypeFilter !== "all" ? bugTypeFilter : undefined,
         userId: reporterIdForQuery,
       }),
-    placeholderData: (prev) => prev,
+    // Why: Do not keep the other tab's rows painted while My/All refetch runs.
     enabled: !!currentUser,
   });
 
@@ -743,10 +783,14 @@ const Retests = () => {
       <Tabs
         value={activeTab}
         onValueChange={(val) => {
-          setActiveTab(val);
+          const next = resolveRetestsTab(
+            new URLSearchParams(`tab=${encodeURIComponent(val)}`)
+          );
+          setActiveTab(next);
           setSearchParams((prev) => {
             const p = new URLSearchParams(prev);
-            p.set("tab", val);
+            p.delete("Tab");
+            p.set("tab", next);
             p.delete("page");
             return p;
           });

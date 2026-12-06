@@ -61,11 +61,19 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
   const [searchParams, setSearchParams] = useSearchParams();
 
   const resolveTab = (tab: string | null | undefined) => {
-    if (tab === "my-retests" || tab === "all-retests") return tab;
+    const normalized = String(tab || "")
+      .trim()
+      .toLowerCase();
+    if (normalized === "my-retests" || normalized === "all-retests") {
+      return normalized;
+    }
+    if (normalized === "retests") return "all-retests";
     return "all-retests";
   };
 
-  const [activeTab, setActiveTab] = useState(resolveTab(initialTab));
+  const [activeTab, setActiveTab] = useState(() =>
+    resolveTab(initialTab ?? searchParams.get("tab") ?? searchParams.get("Tab"))
+  );
 
   const [filters, setFilter, clearFilters] = usePersistedFilters(
     `project_retests_${projectId}`,
@@ -100,20 +108,29 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
   }, [searchTerm]);
 
   useEffect(() => {
-    const urlTab = searchParams.get("tab");
-    let targetTab = "all-retests";
-    if (urlTab === "my-retests" || urlTab === "all-retests") {
-      targetTab = urlTab;
-    } else if (urlTab === "retests") {
-      targetTab = "all-retests";
-    }
+    const targetTab = resolveTab(
+      searchParams.get("tab") ?? searchParams.get("Tab")
+    );
     if (targetTab !== activeTab) setActiveTab(targetTab);
+    if (searchParams.has("Tab")) {
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          p.delete("Tab");
+          p.set("tab", targetTab);
+          return p;
+        },
+        { replace: true }
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
   const reporterIdForQuery =
     activeTab === "my-retests"
-      ? currentUser?.id
+      ? currentUser?.id != null
+        ? String(currentUser.id)
+        : undefined
       : reporterFilter !== "all"
         ? reporterFilter
         : undefined;
