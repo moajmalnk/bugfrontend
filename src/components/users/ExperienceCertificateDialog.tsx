@@ -966,7 +966,7 @@ export function ExperienceCertificateDialog({
         }}
       >
         <DialogContent
-          showCloseButton={!busy}
+          showCloseButton={false}
           className="max-w-[720px] w-[calc(100%-1.5rem)] rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0 flex flex-col"
           onPointerDownOutside={(e) => {
             if (busy || isDirty) e.preventDefault();
@@ -983,7 +983,7 @@ export function ExperienceCertificateDialog({
             }
           }}
         >
-          <DialogHeader className="shrink-0 px-5 pt-5 pb-3 border-b border-border/60">
+          <DialogHeader className="relative shrink-0 space-y-1.5 border-b border-border/60 px-5 pb-3 pr-14 pt-5 text-left">
             <DialogTitle className="flex items-center gap-2 text-lg">
               <Award className="h-5 w-5 text-sky-600 dark:text-sky-400" />
               Experience Certificate
@@ -993,6 +993,17 @@ export function ExperienceCertificateDialog({
               role, dates). Edit only if something needs a tweak, then Preview
               or Download.
             </DialogDescription>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className="absolute right-3 top-3 h-9 w-9 rounded-xl text-muted-foreground hover:text-foreground"
+              disabled={busy}
+              aria-label="Close"
+              onClick={() => requestClose()}
+            >
+              <X className="h-4 w-4" />
+            </Button>
           </DialogHeader>
 
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-4">
