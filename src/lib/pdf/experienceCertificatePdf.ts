@@ -191,7 +191,9 @@ function linesFromMultiline(value: string): string[] {
 function formatDisplayDate(isoOrLabel: string): string {
   const raw = plainText(isoOrLabel, 40);
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    const d = new Date(`${raw}T00:00:00`);
+    // Local noon — same calendar day as DatePicker (avoids UTC off-by-one).
+    const [y, m, dayNum] = raw.split("-").map(Number);
+    const d = new Date(y, (m || 1) - 1, dayNum || 1, 12, 0, 0, 0);
     if (!Number.isNaN(d.getTime())) {
       const day = d.getDate();
       const suffix =

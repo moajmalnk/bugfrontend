@@ -123,9 +123,77 @@ function todayIso(): string {
   return `${y}-${m}-${day}`;
 }
 
+/**
+ * Why: Prefer calendar YYYY-MM-DD as-is; for full datetimes use the local
+ * calendar day so joining dates match what HR sees on the profile (no UTC shift).
+ */
 function isoDateOnly(value?: string | null): string {
-  const raw = String(value || "").trim().slice(0, 10);
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : "";
+  const raw = String(value || "").trim();
+  if (!raw) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+  const asDate = new Date(raw);
+  if (!Number.isNaN(asDate.getTime())) {
+    const y = asDate.getFullYear();
+    const m = String(asDate.getMonth() + 1).padStart(2, "0");
+    const day = String(asDate.getDate()).padStart(2, "0");
+    return `${y}-${m}-${day}`;
+  }
+  const sliced = raw.slice(0, 10);
+  return /^\d{4}-\d{2}-\d{2}$/.test(sliced) ? sliced : "";
+}
+
+function formFromStoredCertificate(
+  certificate: ExperienceCertificatePayload,
+  fallback: FormState
+): FormState {
+  const salutation =
+    certificate.salutation === "Mr" ||
+    certificate.salutation === "Ms" ||
+    certificate.salutation === "Mx"
+      ? certificate.salutation
+      : fallback.salutation;
+
+  return {
+    fullName: String(certificate.fullName || fallback.fullName).slice(0, 120),
+    salutation,
+    designation: String(certificate.designation || fallback.designation).slice(
+      0,
+      120
+    ),
+    employmentType: String(
+      certificate.employmentType || fallback.employmentType
+    ).slice(0, 60),
+    startDate:
+      isoDateOnly(certificate.startDate) || fallback.startDate,
+    endDate: isoDateOnly(certificate.endDate) || fallback.endDate,
+    referenceNo: String(
+      certificate.referenceNo || fallback.referenceNo
+    ).slice(0, 80),
+    certificateDate:
+      isoDateOnly(certificate.certificateDate) || fallback.certificateDate,
+    assessment: String(certificate.assessment || fallback.assessment).slice(
+      0,
+      800
+    ),
+    technologies: String(
+      certificate.technologies || fallback.technologies
+    ).slice(0, 4000),
+    responsibilities: String(
+      certificate.responsibilities || fallback.responsibilities
+    ).slice(0, 4000),
+    signatoryLabel: String(
+      certificate.signatoryLabel || fallback.signatoryLabel
+    ).slice(0, 80),
+    signatoryName: String(
+      certificate.signatoryName || fallback.signatoryName
+    ).slice(0, 80),
+    signatoryTitle: String(
+      certificate.signatoryTitle || fallback.signatoryTitle
+    ).slice(0, 80),
+    signatoryCompany: String(
+      certificate.signatoryCompany || fallback.signatoryCompany
+    ).slice(0, 120),
+  };
 }
 
 function buildReferenceNo(userId: string | number): string {
@@ -302,6 +370,7 @@ export function ExperienceCertificateDialog({
   );
   const [publishedToken, setPublishedToken] = useState<string | null>(null);
   const [publishedPath, setPublishedPath] = useState<string | null>(null);
+  const [lastPublishedAt, setLastPublishedAt] = useState<string | null>(null);
   const [publishing, setPublishing] = useState(false);
   const [revokingLink, setRevokingLink] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
@@ -329,6 +398,7 @@ export function ExperienceCertificateDialog({
     setLastSuggestSource(null);
     setPublishedToken(null);
     setPublishedPath(null);
+    setLastPublishedAt(null);
     setPublishing(false);
     setRevokingLink(false);
     setLinkCopied(false);
@@ -359,6 +429,7 @@ export function ExperienceCertificateDialog({
     setLastSuggestSource("catalog");
     setPublishedToken(null);
     setPublishedPath(null);
+    setLastPublishedAt(null);
     setLinkCopied(false);
 
     let cancelled = false;
@@ -370,6 +441,14 @@ export function ExperienceCertificateDialog({
         if (cancelled || !active) return;
         setPublishedToken(active.token);
         setPublishedPath(active.public_path);
+        setLastPublishedAt(active.created_at ?? null);
+        // Restore last published snapshot so dates/fields do not jump to today.
+        if (active.certificate) {
+          const restored = formFromStoredCertificate(active.certificate, initial);
+          setForm(restored);
+          setBaseline(serializeForm(restored));
+          setLastSuggestSource(null);
+        }
       } catch {
         // No existing link or transient failure — form still usable.
       }
@@ -766,10 +845,13 @@ export function ExperienceCertificateDialog({
       );
       setPublishedToken(published.token);
       setPublishedPath(published.public_path);
+      setLastPublishedAt(published.created_at ?? new Date().toISOString());
+      setBaseline(serializeForm(form));
       setLinkCopied(false);
       toast({
         title: "Verification link published",
-        description: "Anyone with the link can verify and download the PDF.",
+        description:
+          "Dates and fields are saved. Reopen will load this version; edit anytime before re-publish.",
       });
     } catch (err) {
       toast({
@@ -823,6 +905,8 @@ export function ExperienceCertificateDialog({
       );
       setPublishedToken(published.token);
       setPublishedPath(published.public_path);
+      setLastPublishedAt(published.created_at ?? new Date().toISOString());
+      setBaseline(serializeForm(form));
       const url = experienceCertificatePublicUrl(published.token);
       try {
         await navigator.clipboard.writeText(url);
@@ -854,6 +938,7 @@ export function ExperienceCertificateDialog({
       await userService.revokeExperienceCertificateLink(String(user.id));
       setPublishedToken(null);
       setPublishedPath(null);
+      setLastPublishedAt(null);
       setLinkCopied(false);
       toast({
         title: "Link revoked",
@@ -1246,9 +1331,23 @@ export function ExperienceCertificateDialog({
                   Public verification link
                 </p>
                 <p className="text-[11px] text-muted-foreground leading-snug">
-                  Publish so anyone (no login) can verify and download this
-                  certificate. Share the URL with the employee or a verifier.
+                  Publish saves this version (including dates). Reopening loads
+                  the last publish — edit any field, then re-publish to update
+                  the public page.
                 </p>
+                {lastPublishedAt ? (
+                  <p className="text-[11px] text-muted-foreground">
+                    Last published{" "}
+                    {new Date(lastPublishedAt).toLocaleString(undefined, {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })}
+                    {" · "}fields stay editable
+                  </p>
+                ) : null}
                 {publicVerifyUrl ? (
                   <p className="truncate rounded-xl border border-border/60 bg-background px-3 py-2 text-[11px] text-foreground font-mono">
                     {publicVerifyUrl}

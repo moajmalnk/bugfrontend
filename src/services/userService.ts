@@ -1126,6 +1126,7 @@ class UserService {
     public_path: string;
     created_at: string | null;
     status: string;
+    certificate?: ExperienceCertificatePayload | null;
   } | null> {
     const token = localStorage.getItem("token");
     if (!token) throw new Error("Authentication token not found");
@@ -1140,6 +1141,7 @@ class UserService {
           public_path: string;
           created_at: string | null;
           status: string;
+          certificate?: ExperienceCertificatePayload | null;
         } | null;
       };
       message?: string;
