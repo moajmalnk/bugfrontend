@@ -74,6 +74,10 @@ export interface ProjectWhatsAppShareData {
   avgFixDurationLabel?: string | null;
   /** Fixed bugs still waiting for a tester retest. */
   retestsPending?: number | null;
+  /** Bugs created today (local calendar) — Daily QA report. */
+  bugsRaisedToday?: number | null;
+  /** Fixed bugs that already have a tester retest — Daily QA report. */
+  bugsRetested?: number | null;
   /** When this briefing was copied. The printed slip uses its own print time. */
   copiedAtLabel?: string | null;
   /** Team */
@@ -118,6 +122,99 @@ class WhatsAppService {
     const cleaned = (items || []).map((n) => n.trim()).filter(Boolean);
     if (cleaned.length === 0) return empty;
     return cleaned.map((n) => `• ${n}`).join("\n");
+  }
+
+  /**
+   * Why: Daily QA paste for tester/developer WhatsApp groups — bug counts from
+   * BugRicer; today's status/blocker/notes come from the copy-time form.
+   */
+  formatDailyQaReportMessage(
+    data: ProjectWhatsAppShareData,
+    extras?: {
+      testingStatus?: string | null;
+      blocker?: string | null;
+      focusNext?: string | null;
+    }
+  ): string {
+    const total = Number(data.totalBugs ?? 0);
+    const open = Number(data.openBugs ?? 0);
+    const fixed = Number(data.fixedBugs ?? 0);
+    const raisedToday =
+      data.bugsRaisedToday != null ? Number(data.bugsRaisedToday) : 0;
+    const retested =
+      data.bugsRetested != null
+        ? Number(data.bugsRetested)
+        : data.retestsPending != null
+          ? Math.max(0, fixed - Number(data.retestsPending))
+          : fixed;
+    const retestsPending =
+      data.retestsPending != null ? Number(data.retestsPending) : null;
+    const fixRate =
+      total > 0 ? `${Math.round((fixed / total) * 100)}%` : "N/A";
+
+    const now = new Date();
+    const day = String(now.getDate()).padStart(2, "0");
+    const month = now.toLocaleDateString("en-GB", { month: "long" });
+    const dateLabel = `${day} ${month} ${now.getFullYear()}`;
+
+    const statusLines = String(extras?.testingStatus || "")
+      .split(/\r?\n/)
+      .map((line) => line.replace(/^[-•*]\s*/, "").trim())
+      .filter(Boolean);
+    const blocker = String(extras?.blocker || "").trim();
+    const focusNext = String(extras?.focusNext || "").trim();
+
+    let message = `📋 *Daily QA Testing Report*\n`;
+    message += `*${data.projectName}*\n`;
+    message += `━━━━━━━━━━━━━━━━━━━━\n`;
+    message += `📅 *Date:* ${dateLabel}\n`;
+    if (data.statusLabel) {
+      message += `📌 *Project status:* ${data.statusLabel}\n`;
+    }
+    if (data.deadlineDateLabel && data.deadlineDateLabel !== "Not set") {
+      message += `🗓️ *Deadline:* ${data.deadlineDateLabel}`;
+      const reminder = data.deadlineReminderLabel?.trim();
+      if (reminder) message += ` (${reminder})`;
+      message += `\n`;
+    }
+    message += `\n📊 *Bug Summary*\n`;
+    message += `• Bugs raised today: *${raisedToday}*\n`;
+    message += `• Total bugs raised: *${total}*\n`;
+    message += `• Bugs fixed: *${fixed}*\n`;
+    message += `• Bugs retested: *${retested}*\n`;
+    if (retestsPending != null) {
+      message += `• Retests pending: *${retestsPending}*\n`;
+    }
+    message += `• Open bugs: *${open}*\n`;
+    message += `• Fix rate: *${fixRate}*\n`;
+
+    message += `\n🧪 *Testing Status*\n`;
+    if (statusLines.length) {
+      for (const line of statusLines) {
+        message += `• ${line}\n`;
+      }
+    } else {
+      message += `• Testing is in progress.\n`;
+    }
+
+    message += `\n🚫 *Blocker*\n`;
+    message += blocker
+      ? `• ${blocker}\n`
+      : `• None reported.\n`;
+
+    if (focusNext) {
+      message += `\n🎯 *Focus / next*\n`;
+      message += `• ${focusNext}\n`;
+    }
+
+    if (data.sharedBy) {
+      message += `\n👤 Prepared by: ${data.sharedBy}`;
+      if (data.sharedByRole) message += ` (${data.sharedByRole})`;
+      message += `\n`;
+    }
+    message += `\n_CODO · BugRicer Daily QA_`;
+
+    return message;
   }
 
   /**

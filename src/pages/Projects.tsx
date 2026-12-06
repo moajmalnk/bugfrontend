@@ -366,6 +366,8 @@ const Projects = () => {
         let updatesCount: number | null = project.update_stats?.total ?? null;
         let retestsPending: number | null =
           typeof project.bug_stats?.retests === "number" ? project.bug_stats.retests : null;
+        let bugsRaisedToday: number | null = null;
+        let bugsRetested: number | null = null;
         let avgRise: string | null = null;
         let avgFix: string | null = null;
 
@@ -381,6 +383,20 @@ const Projects = () => {
           avgFix = analytics.summary?.avg_fix_duration_label || null;
           if (typeof analytics.summary?.retests === "number") {
             retestsPending = analytics.summary.retests;
+          }
+          const today = new Date();
+          const todayYmd = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+          const localYmd = (raw?: string | null) => {
+            if (!raw) return "";
+            const d = new Date(raw);
+            if (Number.isNaN(d.getTime())) return String(raw).slice(0, 10);
+            return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+          };
+          bugsRaisedToday = (analytics.bugs || []).filter(
+            (item) => localYmd(item.raised_at) === todayYmd
+          ).length;
+          if (retestsPending != null) {
+            bugsRetested = Math.max(0, fixedBugs - retestsPending);
           }
         } catch {
           // Card stats are enough if analytics endpoint is unavailable
@@ -454,6 +470,8 @@ const Projects = () => {
           avgRiseDurationLabel: avgRise,
           avgFixDurationLabel: avgFix,
           retestsPending,
+          bugsRaisedToday,
+          bugsRetested,
           copiedAtLabel: formatLocalDate(new Date(), "datetime"),
           developers,
           testers,
