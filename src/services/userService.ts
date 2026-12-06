@@ -1,5 +1,6 @@
 import { ENV } from '@/lib/env';
 import { resolveAvatarUrl } from '@/lib/avatarUrl';
+import type { ExperienceCertificatePayload } from '@/lib/pdf/experienceCertificatePdf';
 import { sortUsersActiveFirst } from '@/lib/utils/userSort';
 import { isWorkforceUser } from '@/lib/utils';
 import { OnboardingMode, StandardsMode, TesterType, User, UserRole } from '@/types';
@@ -1077,6 +1078,104 @@ class UserService {
       );
     }
     return response.data.data;
+  }
+
+  /**
+   * Why: Persist certificate snapshot + mint public verify token (Admin scope).
+   */
+  async publishExperienceCertificate(
+    userId: string,
+    payload: ExperienceCertificatePayload
+  ): Promise<{
+    token: string;
+    reference_no: string;
+    public_path: string;
+    created_at: string | null;
+    status: string;
+  }> {
+    const token = localStorage.getItem("token");
+    if (!token) throw new Error("Authentication token not found");
+
+    const response = await axios.post<{
+      success: boolean;
+      data?: {
+        token: string;
+        reference_no: string;
+        public_path: string;
+        created_at: string | null;
+        status: string;
+      };
+      message?: string;
+    }>(
+      `${ENV.API_URL}/users/experience_certificate.php`,
+      { user_id: userId, ...payload },
+      { headers: { Authorization: `Bearer ${token}` } }
+    );
+
+    if (!response.data.success || !response.data.data) {
+      throw new Error(
+        response.data.message || "Failed to publish verification link"
+      );
+    }
+    return response.data.data;
+  }
+
+  async getExperienceCertificateLink(userId: string): Promise<{
+    token: string;
+    reference_no: string;
+    public_path: string;
+    created_at: string | null;
+    status: string;
+  } | null> {
+    const token = localStorage.getItem("token");
+    if (!token) throw new Error("Authentication token not found");
+
+    const response = await axios.get<{
+      success: boolean;
+      data?: {
+        user_id: string;
+        active: {
+          token: string;
+          reference_no: string;
+          public_path: string;
+          created_at: string | null;
+          status: string;
+        } | null;
+      };
+      message?: string;
+    }>(`${ENV.API_URL}/users/experience_certificate.php`, {
+      params: { user_id: userId },
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (!response.data.success) {
+      throw new Error(
+        response.data.message || "Failed to load verification link"
+      );
+    }
+    return response.data.data?.active ?? null;
+  }
+
+  async revokeExperienceCertificateLink(userId: string): Promise<boolean> {
+    const token = localStorage.getItem("token");
+    if (!token) throw new Error("Authentication token not found");
+
+    const response = await axios.delete<{
+      success: boolean;
+      data?: { revoked?: boolean };
+      message?: string;
+    }>(`${ENV.API_URL}/users/experience_certificate.php`, {
+      params: { user_id: userId },
+      data: { user_id: userId },
+      headers: { Authorization: `Bearer ${token}` },
+    });
+
+    if (!response.data.success) {
+      throw new Error(
+        response.data.message || "Failed to revoke verification link"
+      );
+    }
+    return Boolean(response.data.data?.revoked);
   }
 
   async generateUserDashboardLink(userId: string): Promise<{ url: string; expires_at: string; ttl_seconds: number }> {

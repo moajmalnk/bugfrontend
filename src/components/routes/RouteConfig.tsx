@@ -64,6 +64,9 @@ const NotFound = lazy(() => import("@/pages/NotFound"));
 const PrivacyPolicy = lazy(() => import("@/pages/PrivacyPolicy"));
 const PublicAttachmentPage = lazy(() => import("@/pages/PublicAttachmentPage"));
 const PublicAppPublishingPage = lazy(() => import("@/pages/PublicAppPublishingPage"));
+const PublicExperienceCertificatePage = lazy(
+  () => import("@/pages/PublicExperienceCertificatePage")
+);
 const TermsOfUse = lazy(() => import("@/pages/TermsOfUse"));
 
 // New layout for role-based routes
@@ -339,6 +342,14 @@ const RouteConfig = () => {
         element={
           <Suspense fallback={<SkeletonFallback />}>
             <PublicAttachmentPage />
+          </Suspense>
+        }
+      />
+      <Route
+        path="/verify/certificate/:token"
+        element={
+          <Suspense fallback={<SkeletonFallback />}>
+            <PublicExperienceCertificatePage />
           </Suspense>
         }
       />

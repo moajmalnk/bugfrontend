@@ -91,7 +91,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Link,
   useNavigate,
@@ -476,32 +476,73 @@ export default function UserDetails() {
     if (!actorIsSuperAdmin || printParam !== "report") closeReport();
   }, [printParam, currentUser, actorIsSuperAdmin, closeReport]);
 
-  /** Why: `?certificate=experience` — shareable/refresh-safe; Back closes modal (Rule 26). */
-  const certificateDialog = useUrlDialogParam("certificate");
-  const { value: certificateParam, close: closeCertificate, open: openCertificateParam } =
-    certificateDialog;
+  /** Why: `?certificate=experience` (+ optional `&preview=1`) — shareable; Back closes layers (Rule 26). */
+  const certificateDialog = useUrlDialogParam("certificate", ["preview"]);
+  const {
+    value: certificateParam,
+    close: closeCertificate,
+    open: openCertificateParam,
+    setRelated: setCertificateRelated,
+  } = certificateDialog;
   const openCertificate = () => openCertificateParam("experience");
+  const canIssueExperienceCertificate = isAdmin;
   const certificateOpen =
-    actorIsSuperAdmin &&
+    canIssueExperienceCertificate &&
     certificateParam === "experience" &&
     Boolean(user) &&
     user?.account_active === 0;
+  const certificatePreviewParam =
+    certificateDialog.searchParams.get("preview") === "1";
+  const certificatePreviewOpen = certificateOpen && certificatePreviewParam;
+  const certificatePreviewPushedRef = useRef(false);
 
-  // Why: Only Super Admin + deactivated targets; strip stale/unauthorized deep links.
+  const openCertificatePreview = useCallback(() => {
+    if (!certificateOpen || certificatePreviewParam) return;
+    certificatePreviewPushedRef.current = true;
+    // Push `preview=1` so browser Back closes preview before the form (Rule 26).
+    openCertificateParam("experience", { preview: "1" });
+  }, [certificateOpen, certificatePreviewParam, openCertificateParam]);
+
+  const closeCertificatePreview = useCallback(() => {
+    if (!certificatePreviewParam) return;
+    if (certificatePreviewPushedRef.current) {
+      certificatePreviewPushedRef.current = false;
+      window.history.back();
+      return;
+    }
+    setCertificateRelated("preview", null);
+  }, [certificatePreviewParam, setCertificateRelated]);
+
+  const closeCertificateFully = useCallback(() => {
+    certificatePreviewPushedRef.current = false;
+    if (certificatePreviewParam) {
+      setCertificateRelated("preview", null);
+    }
+    closeCertificate();
+  }, [certificatePreviewParam, closeCertificate, setCertificateRelated]);
+
+  useEffect(() => {
+    if (!certificatePreviewParam) {
+      certificatePreviewPushedRef.current = false;
+    }
+  }, [certificatePreviewParam]);
+
+  // Why: Only Admin + deactivated targets; strip stale/unauthorized deep links.
   useEffect(() => {
     if (!certificateParam || !currentUser) return;
     if (
-      !actorIsSuperAdmin ||
+      !canIssueExperienceCertificate ||
       certificateParam !== "experience" ||
       !user ||
       user.account_active !== 0
     ) {
+      certificatePreviewPushedRef.current = false;
       closeCertificate();
     }
   }, [
     certificateParam,
     currentUser,
-    actorIsSuperAdmin,
+    canIssueExperienceCertificate,
     user,
     closeCertificate,
   ]);
@@ -887,7 +928,7 @@ export default function UserDetails() {
                     Print report
                   </Button>
                 ) : null}
-                {actorIsSuperAdmin && isAccountDeactivated && userId ? (
+                {canIssueExperienceCertificate && isAccountDeactivated && userId ? (
                   <Button
                     type="button"
                     variant="outline"
@@ -1621,7 +1662,7 @@ export default function UserDetails() {
                       />
                     )}
 
-                    {actorIsSuperAdmin && isAccountDeactivated && (
+                    {canIssueExperienceCertificate && isAccountDeactivated && (
                       <UserActionCard
                         icon={Award}
                         label="Experience Certificate"
@@ -1733,7 +1774,7 @@ export default function UserDetails() {
                       </div>
                     )}
 
-                    {actorIsSuperAdmin && isAccountDeactivated && (
+                    {canIssueExperienceCertificate && isAccountDeactivated && (
                       <div>
                         <Button
                           variant="outline"
@@ -2078,17 +2119,27 @@ export default function UserDetails() {
           />
         ) : null}
 
-        {actorIsSuperAdmin ? (
+        {canIssueExperienceCertificate ? (
           <ExperienceCertificateDialog
             open={certificateOpen}
             onOpenChange={(next) => {
-              if (!next) closeCertificate();
+              if (!next) closeCertificateFully();
               else openCertificate();
+            }}
+            previewOpen={certificatePreviewOpen}
+            onPreviewOpenChange={(next) => {
+              if (next) openCertificatePreview();
+              else closeCertificatePreview();
             }}
             user={user}
             jobTitleFallback={reportProfile?.job_title}
             contractTypeFallback={reportProfile?.contract_type}
             joiningDateFallback={reportProfile?.joining_date}
+            genderFallback={onboardingData?.details?.gender}
+            preferredNameFallback={
+              onboardingData?.details?.account_holder_name || null
+            }
+            departmentFallback={reportProfile?.department}
           />
         ) : null}
 

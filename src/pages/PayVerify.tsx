@@ -22,10 +22,12 @@ import {
   TrendingUp,
   Unlock,
   UserCheck,
+  UserCog,
   UserRound,
   UserX,
   Users,
   Wallet,
+  LogOut,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { DatePicker } from '@/components/ui/DatePicker';
@@ -328,6 +330,72 @@ type MonthProjectHoursSummary = {
 };
 
 /** Why: Month card needs total projects + hours split from week Day times (checkout data). */
+type MonthCheckoutSourceSummary = {
+  /** Hours from the person's own checkout (not admin-added). */
+  checkoutHours: number;
+  checkoutDays: number;
+  /** Open missed checkouts: checked in, no hours yet, not admin-filled. */
+  forgotDays: number;
+  /** Hours / days recorded by admin after a missed checkout. */
+  adminHours: number;
+  adminDays: number;
+};
+
+/**
+ * Why: Your month must show how hours were earned — own checkout vs open
+ * forgots vs admin-added — not only a single total.
+ */
+function summarizeMonthCheckoutSources(
+  weeks: PayVerifyWeek[]
+): MonthCheckoutSourceSummary {
+  let checkoutHours = 0;
+  let checkoutDays = 0;
+  let forgotDays = 0;
+  let adminHours = 0;
+  let adminDays = 0;
+  const today = new Date();
+  const todayIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
+
+  for (const week of weeks) {
+    for (const d of asAttendanceDays(week.attendance_days)) {
+      const status = String(d.day_status || '').toLowerCase();
+      if (status === 'leave' || status === 'off' || status === 'holiday') continue;
+      const hours = Number(d.hours || 0);
+      const isAdmin = Boolean(d.is_admin_hours);
+      const date = String(d.date || '').slice(0, 10);
+      const hasCheckIn = Boolean(d.check_in);
+      const hasCheckOut = Boolean(d.check_out);
+
+      if (isAdmin) {
+        if (hours > 0 || status === 'worked') {
+          adminDays += 1;
+          adminHours += Math.max(0, hours);
+        }
+        continue;
+      }
+
+      if (hours > 0 || hasCheckOut) {
+        checkoutDays += 1;
+        checkoutHours += Math.max(0, hours);
+        continue;
+      }
+
+      // Open forgot: checked in, no checkout / hours, and not today (still in progress).
+      if (hasCheckIn && !hasCheckOut && hours <= 0 && date && date < todayIso) {
+        forgotDays += 1;
+      }
+    }
+  }
+
+  return {
+    checkoutHours: Math.round(checkoutHours * 10) / 10,
+    checkoutDays,
+    forgotDays,
+    adminHours: Math.round(adminHours * 10) / 10,
+    adminDays,
+  };
+}
+
 function summarizeMonthProjectHours(weeks: PayVerifyWeek[]): MonthProjectHoursSummary {
   const map = new Map<string, MonthProjectHourRow>();
   let lunch = 0;
@@ -1229,6 +1297,7 @@ export default function PayVerify() {
     const pendingAmt = payStatus === 'paid' ? 0 : Math.max(0, netAmt);
     const paidAmt = payStatus === 'paid' ? Math.max(0, netAmt) : 0;
     const projectSummary = summarizeMonthProjectHours(selfEntry.weeks);
+    const checkoutSources = summarizeMonthCheckoutSources(selfEntry.weeks);
 
     return {
       statusLabel,
@@ -1249,6 +1318,7 @@ export default function PayVerify() {
       projects: String(projectSummary.projectCount),
       projectHours: formatHours(projectSummary.projectHours),
       projectSummary,
+      checkoutSources,
       weeksUserDone,
       weeksAdminDone,
       weeksTotal: selfEntry.weeks.length,
@@ -1815,6 +1885,85 @@ export default function PayVerify() {
               {selfMonthSummary.statusLabel}
             </span>
           </div>
+          <div className="mb-3 grid grid-cols-12 gap-3">
+            {(
+              [
+                {
+                  label: 'Checkout',
+                  value: formatHours(selfMonthSummary.checkoutSources.checkoutHours),
+                  icon: LogOut,
+                  hint: `${selfMonthSummary.checkoutSources.checkoutDays} day${selfMonthSummary.checkoutSources.checkoutDays === 1 ? '' : 's'} · your own checkout`,
+                  tone: 'slate' as const,
+                },
+                {
+                  label: 'Forgots',
+                  value: String(selfMonthSummary.checkoutSources.forgotDays),
+                  icon: AlertTriangle,
+                  hint:
+                    selfMonthSummary.checkoutSources.forgotDays > 0
+                      ? 'Open missed checkouts (no hours yet)'
+                      : 'No open missed checkouts',
+                  tone: 'amber' as const,
+                },
+                {
+                  label: 'Admin added',
+                  value: formatHours(selfMonthSummary.checkoutSources.adminHours),
+                  icon: UserCog,
+                  hint: `${selfMonthSummary.checkoutSources.adminDays} day${selfMonthSummary.checkoutSources.adminDays === 1 ? '' : 's'} · added after forgot`,
+                  tone: 'indigo' as const,
+                },
+              ] as const
+            ).map((card) => {
+              const toneClass =
+                card.tone === 'amber'
+                  ? 'from-amber-500 to-orange-600'
+                  : card.tone === 'indigo'
+                    ? 'from-indigo-500 to-violet-600'
+                    : 'from-slate-500 to-slate-600';
+              const shellClass =
+                card.tone === 'amber'
+                  ? 'border-amber-200/70 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-950/20'
+                  : card.tone === 'indigo'
+                    ? 'border-indigo-200/70 bg-indigo-50/50 dark:border-indigo-900/50 dark:bg-indigo-950/20'
+                    : 'border-gray-200/70 bg-gray-50/80 dark:border-gray-700/70 dark:bg-gray-800/40';
+              return (
+                <div
+                  key={card.label}
+                  className={cn(
+                    'col-span-12 min-w-0 rounded-xl border p-2.5 sm:col-span-4 sm:p-3',
+                    shellClass
+                  )}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div
+                      className={cn(
+                        'shrink-0 rounded-lg bg-gradient-to-br p-1.5 text-white shadow-sm',
+                        toneClass
+                      )}
+                    >
+                      <card.icon className="h-3.5 w-3.5" />
+                    </div>
+                    <p className="min-w-0 truncate text-[11px] font-medium text-muted-foreground">
+                      {card.label}
+                    </p>
+                  </div>
+                  <p
+                    className={cn(
+                      'mt-2 truncate text-lg font-bold tabular-nums sm:text-2xl',
+                      card.tone === 'amber'
+                        ? 'text-amber-900 dark:text-amber-200'
+                        : card.tone === 'indigo'
+                          ? 'text-indigo-900 dark:text-indigo-200'
+                          : 'text-foreground'
+                    )}
+                  >
+                    {card.value}
+                  </p>
+                  <p className="mt-1 truncate text-[11px] text-muted-foreground">{card.hint}</p>
+                </div>
+              );
+            })}
+          </div>
           <div className="grid grid-cols-12 gap-3">
             {(
               [
@@ -2198,8 +2347,65 @@ export default function PayVerify() {
                 {/* Metrics */}
                 {(() => {
                   const projectSummary = summarizeMonthProjectHours(entry.weeks);
+                  const checkoutSources = summarizeMonthCheckoutSources(entry.weeks);
                   return (
                     <>
+                      <div className="grid grid-cols-12 gap-2">
+                        {[
+                          {
+                            label: 'Checkout',
+                            value: formatHours(checkoutSources.checkoutHours),
+                            hint: `${checkoutSources.checkoutDays}d · own checkout`,
+                            tone: 'slate' as const,
+                          },
+                          {
+                            label: 'Forgots',
+                            value: String(checkoutSources.forgotDays),
+                            hint:
+                              checkoutSources.forgotDays > 0
+                                ? 'Open missed checkouts'
+                                : 'None open',
+                            tone: 'amber' as const,
+                          },
+                          {
+                            label: 'Admin added',
+                            value: formatHours(checkoutSources.adminHours),
+                            hint: `${checkoutSources.adminDays}d · after forgot`,
+                            tone: 'indigo' as const,
+                          },
+                        ].map((cell) => (
+                          <div
+                            key={cell.label}
+                            className={cn(
+                              'col-span-4 rounded-xl border px-2.5 py-2',
+                              cell.tone === 'amber'
+                                ? 'border-amber-200/80 bg-amber-50/70 dark:border-amber-900/50 dark:bg-amber-950/25'
+                                : cell.tone === 'indigo'
+                                  ? 'border-indigo-200/80 bg-indigo-50/70 dark:border-indigo-900/50 dark:bg-indigo-950/25'
+                                  : 'border-gray-100 bg-gray-50/90 dark:border-gray-800 dark:bg-gray-800/50'
+                            )}
+                          >
+                            <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              {cell.label}
+                            </p>
+                            <p
+                              className={cn(
+                                'mt-0.5 truncate text-sm font-semibold tabular-nums',
+                                cell.tone === 'amber'
+                                  ? 'text-amber-900 dark:text-amber-200'
+                                  : cell.tone === 'indigo'
+                                    ? 'text-indigo-900 dark:text-indigo-200'
+                                    : 'text-foreground'
+                              )}
+                            >
+                              {cell.value}
+                            </p>
+                            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                              {cell.hint}
+                            </p>
+                          </div>
+                        ))}
+                      </div>
                       <div className="grid grid-cols-12 gap-2">
                         {[
                           {

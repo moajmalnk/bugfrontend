@@ -207,22 +207,127 @@ export function matchCertificateRolePack(
   return CERTIFICATE_ROLE_PACKS.find((p) => p.key === "general")!;
 }
 
+export type CertificateSalutation = "Mr" | "Ms" | "Mx";
+
+/**
+ * Why: Certificate full name must read professionally — never raw usernames.
+ * `nadha_rahman` / `nadha-rahman` → `Nadha Rahman`; always title-case words.
+ */
+export function professionalPersonName(
+  ...candidates: Array<string | null | undefined>
+): string {
+  const raw = candidates.map((c) => String(c || "").trim()).find(Boolean) || "";
+  if (!raw) return "";
+  return raw
+    .replace(/[_\-.]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .split(" ")
+    .filter(Boolean)
+    .map((part) => {
+      if (/^[A-Z]{2,}$/.test(part)) return part;
+      if (part.length <= 2 && /^[A-Za-z]\.?$/.test(part)) {
+        return `${part.charAt(0).toUpperCase()}${part.endsWith(".") ? "." : ""}`;
+      }
+      return part.charAt(0).toUpperCase() + part.slice(1).toLowerCase();
+    })
+    .join(" ")
+    .slice(0, 120);
+}
+
+/** Why: Map onboarding gender → certificate salutation so Ms/Mr copy matches the person. */
+export function salutationFromGender(
+  gender?: string | null
+): CertificateSalutation {
+  const g = String(gender || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, "_");
+  if (
+    g === "female" ||
+    g === "woman" ||
+    g === "f" ||
+    g === "girl" ||
+    g === "lady"
+  ) {
+    return "Ms";
+  }
+  if (g === "male" || g === "man" || g === "m" || g === "boy") {
+    return "Mr";
+  }
+  if (g === "other" || g === "non_binary" || g === "nonbinary" || g === "nb") {
+    return "Mx";
+  }
+  return "Mr";
+}
+
+function pronounSet(salutation: CertificateSalutation) {
+  if (salutation === "Ms") {
+    return {
+      subject: "she",
+      object: "her",
+      possessive: "her",
+      reflexive: "herself",
+    };
+  }
+  if (salutation === "Mx") {
+    return {
+      subject: "they",
+      object: "them",
+      possessive: "their",
+      reflexive: "themselves",
+    };
+  }
+  return {
+    subject: "he",
+    object: "him",
+    possessive: "his",
+    reflexive: "himself",
+  };
+}
+
 export function fillAssessmentTemplate(
   template: string,
-  salutation: "Mr" | "Ms" | "Mx"
+  salutation: CertificateSalutation
 ): string {
-  const pronoun = salutation === "Ms" ? "she" : salutation === "Mr" ? "he" : "they";
-  const possessive =
-    salutation === "Ms" ? "her" : salutation === "Mr" ? "his" : "their";
+  const { subject, possessive } = pronounSet(salutation);
   return template
-    .replace(/\{pronoun\}/g, pronoun)
+    .replace(/\{pronoun\}/g, subject)
     .replace(/\{possessive\}/g, possessive);
+}
+
+/**
+ * Why: Changing Mr → Ms (or Mx) must rewrite assessment pronouns without a
+ * full regenerate, so HR does not keep “his/he” on a lady’s certificate.
+ */
+export function rewriteAssessmentPronouns(
+  text: string,
+  salutation: CertificateSalutation
+): string {
+  if (!text.trim()) return text;
+  const next = pronounSet(salutation);
+  let out = text;
+  out = out.replace(/\b(himself|herself|themselves)\b/gi, "\u0001REF\u0001");
+  out = out.replace(/\b(their|his)\b/gi, "\u0001POSS\u0001");
+  // “her tenure / her role …” is possessive; leftover “her” is object
+  out = out.replace(
+    /\bher\b(?=\s+(?:tenure|role|time|work|period|career|contribution|dedication|professionalism|skills|ability|expertise|ownership|attention|creativity|performance|growth))/gi,
+    "\u0001POSS\u0001"
+  );
+  out = out.replace(/\b(him|them)\b/gi, "\u0001OBJ\u0001");
+  out = out.replace(/\bher\b/gi, "\u0001OBJ\u0001");
+  out = out.replace(/\b(he|she|they)\b/gi, "\u0001SUBJ\u0001");
+  return out
+    .replace(/\u0001REF\u0001/g, next.reflexive)
+    .replace(/\u0001POSS\u0001/g, next.possessive)
+    .replace(/\u0001OBJ\u0001/g, next.object)
+    .replace(/\u0001SUBJ\u0001/g, next.subject);
 }
 
 export function buildCatalogCertificateSuggestion(input: {
   designation?: string | null;
   appRole?: string | null;
-  salutation?: "Mr" | "Ms" | "Mx";
+  salutation?: CertificateSalutation;
 }): {
   packKey: string;
   packLabel: string;

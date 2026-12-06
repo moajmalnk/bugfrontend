@@ -32,19 +32,38 @@ import { useToast } from "@/hooks/use-toast";
 import {
   buildCatalogCertificateSuggestion,
   matchCertificateRolePack,
+  professionalPersonName,
+  rewriteAssessmentPronouns,
+  salutationFromGender,
+  type CertificateSalutation,
 } from "@/lib/experienceCertificateSuggestions";
 import {
+  buildExperienceCertificatePdf,
+  DEFAULT_SIGNATORY,
   downloadExperienceCertificatePdf,
   type ExperienceCertificatePayload,
 } from "@/lib/pdf/experienceCertificatePdf";
 import { cn } from "@/lib/utils";
+import { experienceCertificatePublicUrl } from "@/services/experienceCertificatePublicService";
 import { userService } from "@/services/userService";
 import type { User } from "@/types";
-import { Award, Loader2, Sparkles } from "lucide-react";
+import {
+  Award,
+  Check,
+  Copy,
+  Download,
+  Eye,
+  Link2,
+  Loader2,
+  Share2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -62,7 +81,7 @@ const CONTRACT_PHRASE: Record<string, string> = {
 
 type FormState = {
   fullName: string;
-  salutation: "Mr" | "Ms" | "Mx";
+  salutation: CertificateSalutation;
   designation: string;
   employmentType: string;
   startDate: string;
@@ -72,6 +91,10 @@ type FormState = {
   assessment: string;
   technologies: string;
   responsibilities: string;
+  signatoryLabel: string;
+  signatoryName: string;
+  signatoryTitle: string;
+  signatoryCompany: string;
 };
 
 const EMPTY_FORM: FormState = {
@@ -86,6 +109,10 @@ const EMPTY_FORM: FormState = {
   assessment: "",
   technologies: "",
   responsibilities: "",
+  signatoryLabel: DEFAULT_SIGNATORY.label,
+  signatoryName: DEFAULT_SIGNATORY.name,
+  signatoryTitle: DEFAULT_SIGNATORY.title,
+  signatoryCompany: DEFAULT_SIGNATORY.company,
 };
 
 function todayIso(): string {
@@ -115,6 +142,21 @@ function employmentPhrase(contractType?: string | null): string {
   return CONTRACT_PHRASE[key] || key.replace(/_/g, "-");
 }
 
+function roleDesignationFallback(role?: string | null): string {
+  switch (String(role || "").toLowerCase()) {
+    case "creator":
+      return "Creative Designer";
+    case "developer":
+      return "Software Developer";
+    case "tester":
+      return "QA Engineer";
+    case "admin":
+      return "Administrator";
+    default:
+      return "Team Member";
+  }
+}
+
 function linesFromText(value: string): string[] {
   return value
     .split(/\r?\n/)
@@ -122,29 +164,64 @@ function linesFromText(value: string): string[] {
     .filter(Boolean);
 }
 
+type CertificateAutofill = {
+  job_title?: string | null;
+  contract_type?: string | null;
+  joining_date?: string | null;
+  gender?: string | null;
+  /** Bank / legal name from onboarding — preferred over username-style profile name. */
+  preferred_name?: string | null;
+  department?: string | null;
+  created_at?: string | null;
+};
+
+/**
+ * Why: Prefill every required certificate field from profile + onboarding so HR
+ * can Preview/Download without retyping data we already store (fewer gaps/errors).
+ */
 function buildInitialForm(
   user: Pick<
     User,
-    "id" | "name" | "job_title" | "contract_type" | "joining_date" | "role"
+    | "id"
+    | "name"
+    | "username"
+    | "job_title"
+    | "contract_type"
+    | "joining_date"
+    | "role"
+    | "created_at"
+    | "department"
   >,
-  overrides?: Partial<{
-    job_title: string | null;
-    contract_type: string | null;
-    joining_date: string | null;
-  }>
+  overrides?: CertificateAutofill
 ): FormState {
-  const jobTitle = (overrides?.job_title ?? user.job_title ?? "").trim();
+  const jobTitle = (
+    overrides?.job_title ??
+    user.job_title ??
+    ""
+  ).trim();
+  const designation =
+    jobTitle || roleDesignationFallback(user.role);
   const contract = overrides?.contract_type ?? user.contract_type;
-  const joining = isoDateOnly(overrides?.joining_date ?? user.joining_date);
+  const joining =
+    isoDateOnly(overrides?.joining_date ?? user.joining_date) ||
+    isoDateOnly(overrides?.created_at ?? user.created_at) ||
+    todayIso();
+  const salutation = salutationFromGender(overrides?.gender);
   const suggested = buildCatalogCertificateSuggestion({
-    designation: jobTitle,
+    designation,
     appRole: user.role,
-    salutation: "Mr",
+    salutation,
   });
+  const fullName = professionalPersonName(
+    overrides?.preferred_name,
+    user.name,
+    user.username
+  );
+
   return {
-    fullName: (user.name || "").trim(),
-    salutation: "Mr",
-    designation: jobTitle,
+    fullName,
+    salutation,
+    designation: designation.slice(0, 120),
     employmentType: employmentPhrase(contract),
     startDate: joining,
     endDate: todayIso(),
@@ -153,6 +230,10 @@ function buildInitialForm(
     assessment: suggested.assessment,
     technologies: suggested.technologies,
     responsibilities: suggested.responsibilities,
+    signatoryLabel: DEFAULT_SIGNATORY.label,
+    signatoryName: DEFAULT_SIGNATORY.name,
+    signatoryTitle: DEFAULT_SIGNATORY.title,
+    signatoryCompany: DEFAULT_SIGNATORY.company,
   };
 }
 
@@ -163,22 +244,46 @@ function serializeForm(form: FormState): string {
 export type ExperienceCertificateDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /**
+   * Why: URL `?certificate=experience&preview=1` keeps PDF preview shareable /
+   * refresh-safe; browser Back closes preview before the form (Rule 26).
+   */
+  previewOpen?: boolean;
+  onPreviewOpenChange?: (open: boolean) => void;
   user: Pick<
     User,
-    "id" | "name" | "job_title" | "contract_type" | "joining_date" | "role"
+    | "id"
+    | "name"
+    | "username"
+    | "job_title"
+    | "contract_type"
+    | "joining_date"
+    | "role"
+    | "created_at"
+    | "department"
   > | null;
   jobTitleFallback?: string | null;
   contractTypeFallback?: string | null;
   joiningDateFallback?: string | null;
+  /** From onboarding details — drives Ms / Mr / Mx + pronoun copy. */
+  genderFallback?: string | null;
+  /** Prefer onboarding account-holder / legal name when profile name is a username. */
+  preferredNameFallback?: string | null;
+  departmentFallback?: string | null;
 };
 
 export function ExperienceCertificateDialog({
   open,
   onOpenChange,
+  previewOpen: previewOpenProp = false,
+  onPreviewOpenChange,
   user,
   jobTitleFallback,
   contractTypeFallback,
   joiningDateFallback,
+  genderFallback,
+  preferredNameFallback,
+  departmentFallback,
 }: ExperienceCertificateDialogProps) {
   const { toast } = useToast();
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
@@ -187,21 +292,47 @@ export function ExperienceCertificateDialog({
     {}
   );
   const [generating, setGenerating] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewFilename, setPreviewFilename] = useState("");
   const [lastSuggestSource, setLastSuggestSource] = useState<"ai" | "catalog" | null>(
     null
   );
+  const [publishedToken, setPublishedToken] = useState<string | null>(null);
+  const [publishedPath, setPublishedPath] = useState<string | null>(null);
+  const [publishing, setPublishing] = useState(false);
+  const [revokingLink, setRevokingLink] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
+  const previewBuiltForRef = useRef<string | null>(null);
+  const previewOpen = previewOpenProp;
+
+  const revokePreviewUrl = useCallback(() => {
+    setPreviewUrl((prev) => {
+      if (prev) URL.revokeObjectURL(prev);
+      return null;
+    });
+    setPreviewFilename("");
+    previewBuiltForRef.current = null;
+  }, []);
 
   const resetForm = useCallback(() => {
     setForm(EMPTY_FORM);
     setBaseline("");
     setErrors({});
     setGenerating(false);
+    setPreviewing(false);
     setSuggesting(false);
     setDiscardOpen(false);
+    revokePreviewUrl();
     setLastSuggestSource(null);
-  }, []);
+    setPublishedToken(null);
+    setPublishedPath(null);
+    setPublishing(false);
+    setRevokingLink(false);
+    setLinkCopied(false);
+  }, [revokePreviewUrl]);
 
   useEffect(() => {
     if (!open || !user) {
@@ -212,22 +343,66 @@ export function ExperienceCertificateDialog({
       job_title: jobTitleFallback ?? user.job_title,
       contract_type: contractTypeFallback ?? user.contract_type,
       joining_date: joiningDateFallback ?? user.joining_date,
+      gender: genderFallback,
+      preferred_name: preferredNameFallback,
+      department: departmentFallback ?? user.department,
+      created_at: user.created_at,
     });
     setForm(initial);
     setBaseline(serializeForm(initial));
     setErrors({});
     setGenerating(false);
+    setPreviewing(false);
     setSuggesting(false);
     setDiscardOpen(false);
+    revokePreviewUrl();
     setLastSuggestSource("catalog");
+    setPublishedToken(null);
+    setPublishedPath(null);
+    setLinkCopied(false);
+
+    let cancelled = false;
+    void (async () => {
+      try {
+        const active = await userService.getExperienceCertificateLink(
+          String(user.id)
+        );
+        if (cancelled || !active) return;
+        setPublishedToken(active.token);
+        setPublishedPath(active.public_path);
+      } catch {
+        // No existing link or transient failure — form still usable.
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     open,
     user,
     jobTitleFallback,
     contractTypeFallback,
     joiningDateFallback,
+    genderFallback,
+    preferredNameFallback,
+    departmentFallback,
     resetForm,
+    revokePreviewUrl,
   ]);
+
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  const setPreviewOpen = useCallback(
+    (next: boolean) => {
+      onPreviewOpenChange?.(next);
+    },
+    [onPreviewOpenChange]
+  );
 
   const matchedPack = useMemo(
     () => matchCertificateRolePack(form.designation, user?.role),
@@ -265,6 +440,14 @@ export function ExperienceCertificateDialog({
           return linesFromText(v).length > 0
             ? ""
             : "Add at least one responsibility";
+        case "signatoryLabel":
+          return v ? "" : "Signatory label is required";
+        case "signatoryName":
+          return v ? "" : "Signatory name is required";
+        case "signatoryTitle":
+          return v ? "" : "Signatory title is required";
+        case "signatoryCompany":
+          return v ? "" : "Company name is required";
         default:
           return "";
       }
@@ -283,6 +466,10 @@ export function ExperienceCertificateDialog({
       "certificateDate",
       "assessment",
       "responsibilities",
+      "signatoryLabel",
+      "signatoryName",
+      "signatoryTitle",
+      "signatoryCompany",
     ];
     return required.every((key) => !validateField(key, form[key]));
   }, [form, validateField]);
@@ -332,7 +519,7 @@ export function ExperienceCertificateDialog({
   );
 
   const handleSuggest = async () => {
-    if (suggesting || generating) return;
+    if (suggesting || generating || previewing) return;
     if (!form.designation.trim()) {
       setErrors((prev) => ({
         ...prev,
@@ -377,7 +564,7 @@ export function ExperienceCertificateDialog({
   };
 
   const requestClose = () => {
-    if (generating || suggesting) return;
+    if (generating || suggesting || previewing) return;
     if (isDirty) {
       setDiscardOpen(true);
       return;
@@ -385,8 +572,7 @@ export function ExperienceCertificateDialog({
     onOpenChange(false);
   };
 
-  const handleGenerate = async () => {
-    if (generating || suggesting || !isValid) return;
+  const buildPayloadOrShowErrors = (): ExperienceCertificatePayload | null => {
     const nextErrors: Partial<Record<keyof FormState, string>> = {};
     (
       [
@@ -399,6 +585,10 @@ export function ExperienceCertificateDialog({
         "certificateDate",
         "assessment",
         "responsibilities",
+        "signatoryLabel",
+        "signatoryName",
+        "signatoryTitle",
+        "signatoryCompany",
       ] as const
     ).forEach((key) => {
       const err = validateField(key, form[key]);
@@ -406,24 +596,104 @@ export function ExperienceCertificateDialog({
     });
     if (Object.keys(nextErrors).length) {
       setErrors(nextErrors);
+      return null;
+    }
+    return {
+      fullName: professionalPersonName(form.fullName),
+      salutation: form.salutation,
+      designation: form.designation.trim().slice(0, 120),
+      employmentType: form.employmentType.trim().slice(0, 60),
+      startDate: form.startDate,
+      endDate: form.endDate,
+      referenceNo: form.referenceNo.trim().slice(0, 80),
+      certificateDate: form.certificateDate,
+      assessment: form.assessment.trim().slice(0, 800),
+      technologies: form.technologies.trim().slice(0, 4000),
+      responsibilities: form.responsibilities.trim().slice(0, 4000),
+      signatoryLabel: form.signatoryLabel.trim().slice(0, 80),
+      signatoryName: form.signatoryName.trim().slice(0, 80),
+      signatoryTitle: form.signatoryTitle.trim().slice(0, 80),
+      signatoryCompany: form.signatoryCompany.trim().slice(0, 120),
+    };
+  };
+
+  const runPreviewBuild = useCallback(async (): Promise<boolean> => {
+    if (generating || suggesting || previewing || !isValid) return false;
+    const payload = buildPayloadOrShowErrors();
+    if (!payload) return false;
+
+    const fingerprint = serializeForm(form);
+    setPreviewing(true);
+    try {
+      const built = await buildExperienceCertificatePdf(payload);
+      setPreviewUrl((prev) => {
+        if (prev) URL.revokeObjectURL(prev);
+        return built.objectUrl;
+      });
+      setPreviewFilename(built.filename);
+      previewBuiltForRef.current = fingerprint;
+      return true;
+    } catch {
+      toast({
+        title: "Preview failed",
+        description: "Could not render the certificate. Try again.",
+        variant: "destructive",
+      });
+      return false;
+    } finally {
+      setPreviewing(false);
+    }
+    // buildPayloadOrShowErrors closes over form/validateField — intentional per render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- payload from current form snapshot
+  }, [form, generating, suggesting, previewing, isValid, toast, validateField]);
+
+  // Deep link / refresh: `?certificate=experience&preview=1` rebuilds the exact PDF.
+  useEffect(() => {
+    if (!open || !previewOpen || !isValid || previewing || generating) return;
+    const fingerprint = serializeForm(form);
+    if (previewBuiltForRef.current === fingerprint && previewUrl) return;
+    let cancelled = false;
+    void (async () => {
+      const ok = await runPreviewBuild();
+      if (cancelled) return;
+      if (!ok) setPreviewOpen(false);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    open,
+    previewOpen,
+    isValid,
+    form,
+    previewUrl,
+    previewing,
+    generating,
+    runPreviewBuild,
+    setPreviewOpen,
+  ]);
+
+  // Leaving preview URL — drop the blob so the next open is fresh.
+  useEffect(() => {
+    if (!previewOpen) revokePreviewUrl();
+  }, [previewOpen, revokePreviewUrl]);
+
+  const handlePreview = async () => {
+    if (previewOpen) {
+      await runPreviewBuild();
       return;
     }
+    const ok = await runPreviewBuild();
+    if (ok) setPreviewOpen(true);
+  };
+
+  const handleGenerate = async () => {
+    if (generating || suggesting || previewing || !isValid) return;
+    const payload = buildPayloadOrShowErrors();
+    if (!payload) return;
 
     setGenerating(true);
     try {
-      const payload: ExperienceCertificatePayload = {
-        fullName: form.fullName.trim().slice(0, 120),
-        salutation: form.salutation,
-        designation: form.designation.trim().slice(0, 120),
-        employmentType: form.employmentType.trim().slice(0, 60),
-        startDate: form.startDate,
-        endDate: form.endDate,
-        referenceNo: form.referenceNo.trim().slice(0, 80),
-        certificateDate: form.certificateDate,
-        assessment: form.assessment.trim().slice(0, 800),
-        technologies: form.technologies.trim().slice(0, 4000),
-        responsibilities: form.responsibilities.trim().slice(0, 4000),
-      };
       await downloadExperienceCertificatePdf(payload);
       toast({
         title: "Certificate downloaded",
@@ -443,7 +713,163 @@ export function ExperienceCertificateDialog({
     }
   };
 
-  const busy = generating || suggesting;
+  const handleDownloadFromPreview = async () => {
+    if (!previewUrl || !previewFilename || generating) return;
+    setGenerating(true);
+    try {
+      const a = document.createElement("a");
+      a.href = previewUrl;
+      a.download = previewFilename;
+      a.rel = "noopener";
+      a.style.display = "none";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      toast({
+        title: "Certificate downloaded",
+        description: "Experience certificate PDF is ready.",
+      });
+      setBaseline(serializeForm(form));
+      onOpenChange(false);
+      resetForm();
+    } catch {
+      toast({
+        title: "Download failed",
+        description: "Could not save the PDF. Try again.",
+        variant: "destructive",
+      });
+    } finally {
+      setGenerating(false);
+    }
+  };
+
+  const busy = generating || suggesting || previewing || publishing || revokingLink;
+
+  const publicVerifyUrl = useMemo(() => {
+    if (publishedToken) return experienceCertificatePublicUrl(publishedToken);
+    if (publishedPath && typeof window !== "undefined") {
+      return `${window.location.origin}${publishedPath}`;
+    }
+    return null;
+  }, [publishedToken, publishedPath]);
+
+  const handlePublishLink = async () => {
+    if (busy || !user || !isValid) return;
+    const payload = buildPayloadOrShowErrors();
+    if (!payload) return;
+
+    setPublishing(true);
+    try {
+      const published = await userService.publishExperienceCertificate(
+        String(user.id),
+        payload
+      );
+      setPublishedToken(published.token);
+      setPublishedPath(published.public_path);
+      setLinkCopied(false);
+      toast({
+        title: "Verification link published",
+        description: "Anyone with the link can verify and download the PDF.",
+      });
+    } catch (err) {
+      toast({
+        title: "Publish failed",
+        description:
+          err instanceof Error ? err.message : "Could not publish the link.",
+        variant: "destructive",
+      });
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleCopyLink = async (urlOverride?: string) => {
+    const url = urlOverride || publicVerifyUrl;
+    if (!url) return;
+    try {
+      await navigator.clipboard.writeText(url);
+      setLinkCopied(true);
+      toast({ title: "Link copied", description: url });
+      window.setTimeout(() => setLinkCopied(false), 2000);
+    } catch {
+      toast({
+        title: "Copy failed",
+        description: "Select and copy the link manually.",
+        variant: "destructive",
+      });
+    }
+  };
+
+  /**
+   * Why: Preview header Share publishes (if needed) then copies the public
+   * verify URL so HR can send it without leaving the PDF preview.
+   */
+  const handleShareFromPreview = async () => {
+    if (busy || !user || !isValid) return;
+
+    if (publishedToken) {
+      await handleCopyLink(experienceCertificatePublicUrl(publishedToken));
+      return;
+    }
+
+    const payload = buildPayloadOrShowErrors();
+    if (!payload) return;
+
+    setPublishing(true);
+    try {
+      const published = await userService.publishExperienceCertificate(
+        String(user.id),
+        payload
+      );
+      setPublishedToken(published.token);
+      setPublishedPath(published.public_path);
+      const url = experienceCertificatePublicUrl(published.token);
+      try {
+        await navigator.clipboard.writeText(url);
+        setLinkCopied(true);
+        window.setTimeout(() => setLinkCopied(false), 2000);
+      } catch {
+        /* still show published URL in toast */
+      }
+      toast({
+        title: "Verification link ready",
+        description: url,
+      });
+    } catch (err) {
+      toast({
+        title: "Share failed",
+        description:
+          err instanceof Error ? err.message : "Could not create the share link.",
+        variant: "destructive",
+      });
+    } finally {
+      setPublishing(false);
+    }
+  };
+
+  const handleRevokeLink = async () => {
+    if (busy || !user || !publishedToken) return;
+    setRevokingLink(true);
+    try {
+      await userService.revokeExperienceCertificateLink(String(user.id));
+      setPublishedToken(null);
+      setPublishedPath(null);
+      setLinkCopied(false);
+      toast({
+        title: "Link revoked",
+        description: "The previous verification URL no longer works.",
+      });
+    } catch (err) {
+      toast({
+        title: "Revoke failed",
+        description:
+          err instanceof Error ? err.message : "Could not revoke the link.",
+        variant: "destructive",
+      });
+    } finally {
+      setRevokingLink(false);
+    }
+  };
 
   return (
     <>
@@ -456,7 +882,7 @@ export function ExperienceCertificateDialog({
       >
         <DialogContent
           showCloseButton={!busy}
-          className="max-w-[720px] w-[calc(100%-1.5rem)] rounded-2xl max-h-[90vh] overflow-y-auto p-0 gap-0"
+          className="max-w-[720px] w-[calc(100%-1.5rem)] rounded-2xl max-h-[90vh] overflow-hidden p-0 gap-0 flex flex-col"
           onPointerDownOutside={(e) => {
             if (busy || isDirty) e.preventDefault();
             if (isDirty && !busy) setDiscardOpen(true);
@@ -472,18 +898,20 @@ export function ExperienceCertificateDialog({
             }
           }}
         >
-          <DialogHeader className="px-5 pt-5 pb-3 border-b border-border/60">
+          <DialogHeader className="shrink-0 px-5 pt-5 pb-3 border-b border-border/60">
             <DialogTitle className="flex items-center gap-2 text-lg">
               <Award className="h-5 w-5 text-sky-600 dark:text-sky-400" />
               Experience Certificate
             </DialogTitle>
             <DialogDescription>
-              CODO letterhead PDF — role suggestions for Technologies &amp;
-              Responsibilities, then customize before download.
+              Prefills from employee profile &amp; onboarding (name, gender,
+              role, dates). Edit only if something needs a tweak, then Preview
+              or Download.
             </DialogDescription>
           </DialogHeader>
 
-          <div className="px-5 py-4 grid grid-cols-12 gap-4">
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain custom-scrollbar px-5 py-4">
+          <div className="grid grid-cols-12 gap-4">
             <Field
               className="col-span-12 sm:col-span-3"
               label="Salutation"
@@ -491,9 +919,22 @@ export function ExperienceCertificateDialog({
             >
               <Select
                 value={form.salutation}
-                onValueChange={(v) =>
-                  updateField("salutation", v as FormState["salutation"])
-                }
+                onValueChange={(v) => {
+                  const next = v as CertificateSalutation;
+                  setForm((prev) => ({
+                    ...prev,
+                    salutation: next,
+                    assessment: rewriteAssessmentPronouns(
+                      prev.assessment,
+                      next
+                    ).slice(0, 800),
+                  }));
+                  setErrors((prev) => ({
+                    ...prev,
+                    salutation: "",
+                    assessment: "",
+                  }));
+                }}
                 disabled={busy}
               >
                 <SelectTrigger className="h-10 rounded-xl">
@@ -518,9 +959,16 @@ export function ExperienceCertificateDialog({
                 maxLength={120}
                 value={form.fullName}
                 disabled={busy}
+                placeholder="e.g. Nadha Rahman"
                 onChange={(e) =>
                   updateField("fullName", e.target.value.slice(0, 120))
                 }
+                onBlur={() => {
+                  const polished = professionalPersonName(form.fullName);
+                  if (polished !== form.fullName) {
+                    updateField("fullName", polished);
+                  }
+                }}
               />
             </Field>
 
@@ -633,12 +1081,11 @@ export function ExperienceCertificateDialog({
 
             <div className="col-span-12 flex flex-col sm:flex-row sm:items-center gap-2 sm:justify-between rounded-xl border border-border/60 bg-muted/30 px-3 py-2.5">
               <p className="text-xs text-muted-foreground">
-                Suggest Technologies, Responsibilities &amp; assessment from the
-                designation
+                Already prefilled from profile
                 {lastSuggestSource
-                  ? ` · last: ${lastSuggestSource === "ai" ? "AI" : "role catalog"}`
+                  ? ` (${lastSuggestSource === "ai" ? "AI" : "role catalog"})`
                   : ""}
-                . Everything stays editable.
+                . Re-run AI only if you want a fresh rewrite — fields stay editable.
               </p>
               <Button
                 type="button"
@@ -718,13 +1165,155 @@ export function ExperienceCertificateDialog({
                 }
               />
             </Field>
+
+            <div className="col-span-12 rounded-xl border border-border/60 bg-muted/20 px-3 py-3 grid grid-cols-12 gap-4">
+              <p className="col-span-12 text-xs font-medium text-foreground">
+                Authorized signatory (printed on the certificate)
+              </p>
+              <Field
+                className="col-span-12 sm:col-span-6"
+                label="Label"
+                error={errors.signatoryLabel}
+                required
+              >
+                <Input
+                  className="h-10 rounded-xl"
+                  maxLength={80}
+                  value={form.signatoryLabel}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateField("signatoryLabel", e.target.value.slice(0, 80))
+                  }
+                />
+              </Field>
+              <Field
+                className="col-span-12 sm:col-span-6"
+                label="Name"
+                error={errors.signatoryName}
+                required
+              >
+                <Input
+                  className="h-10 rounded-xl"
+                  maxLength={80}
+                  value={form.signatoryName}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateField("signatoryName", e.target.value.slice(0, 80))
+                  }
+                />
+              </Field>
+              <Field
+                className="col-span-12 sm:col-span-6"
+                label="Title / department"
+                error={errors.signatoryTitle}
+                required
+              >
+                <Input
+                  className="h-10 rounded-xl"
+                  maxLength={80}
+                  value={form.signatoryTitle}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateField("signatoryTitle", e.target.value.slice(0, 80))
+                  }
+                />
+              </Field>
+              <Field
+                className="col-span-12 sm:col-span-6"
+                label="Company"
+                error={errors.signatoryCompany}
+                required
+              >
+                <Input
+                  className="h-10 rounded-xl"
+                  maxLength={120}
+                  value={form.signatoryCompany}
+                  disabled={busy}
+                  onChange={(e) =>
+                    updateField("signatoryCompany", e.target.value.slice(0, 120))
+                  }
+                />
+              </Field>
+            </div>
+          </div>
           </div>
 
-          <DialogFooter className="px-5 py-4 border-t border-border/60 gap-2 sm:gap-3">
+          <div className="shrink-0 border-t border-border/60 bg-muted/20 px-5 py-3">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <div className="min-w-0 space-y-1">
+                <p className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                  <Link2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                  Public verification link
+                </p>
+                <p className="text-[11px] text-muted-foreground leading-snug">
+                  Publish so anyone (no login) can verify and download this
+                  certificate. Share the URL with the employee or a verifier.
+                </p>
+                {publicVerifyUrl ? (
+                  <p className="truncate rounded-xl border border-border/60 bg-background px-3 py-2 text-[11px] text-foreground font-mono">
+                    {publicVerifyUrl}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    No active link yet — publish after the fields look correct.
+                  </p>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-2 shrink-0">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-xl h-9"
+                  disabled={!isValid || busy}
+                  onClick={() => void handlePublishLink()}
+                >
+                  {publishing ? (
+                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  ) : (
+                    <Link2 className="h-4 w-4 mr-2" />
+                  )}
+                  {publishedToken ? "Re-publish" : "Publish link"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="rounded-xl h-9"
+                  disabled={!publicVerifyUrl || busy}
+                  onClick={() => void handleCopyLink()}
+                >
+                  {linkCopied ? (
+                    <Check className="h-4 w-4 mr-2 text-emerald-600" />
+                  ) : (
+                    <Copy className="h-4 w-4 mr-2" />
+                  )}
+                  {linkCopied ? "Copied" : "Copy"}
+                </Button>
+                {publishedToken ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="rounded-xl h-9 text-destructive hover:text-destructive"
+                    disabled={busy}
+                    onClick={() => void handleRevokeLink()}
+                  >
+                    {revokingLink ? (
+                      <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                    ) : null}
+                    Revoke
+                  </Button>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter className="shrink-0 px-5 py-4 border-t border-border/60 gap-2 sm:gap-3 flex-col-reverse sm:flex-row sm:justify-end bg-background">
             <Button
               type="button"
               variant="outline"
-              className="rounded-xl"
+              className="rounded-xl w-full sm:w-auto"
               disabled={busy}
               onClick={requestClose}
             >
@@ -732,7 +1321,26 @@ export function ExperienceCertificateDialog({
             </Button>
             <Button
               type="button"
-              className="rounded-xl min-w-[160px]"
+              variant="outline"
+              className="rounded-xl w-full sm:w-auto min-w-[140px]"
+              disabled={!isValid || busy}
+              onClick={() => void handlePreview()}
+            >
+              {previewing ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Previewing…
+                </>
+              ) : (
+                <>
+                  <Eye className="h-4 w-4 mr-2" />
+                  Preview
+                </>
+              )}
+            </Button>
+            <Button
+              type="button"
+              className="rounded-xl w-full sm:w-auto min-w-[160px]"
               disabled={!isValid || busy}
               onClick={() => void handleGenerate()}
             >
@@ -742,10 +1350,145 @@ export function ExperienceCertificateDialog({
                   Generating…
                 </>
               ) : (
-                "Download PDF"
+                <>
+                  <Download className="h-4 w-4 mr-2" />
+                  Download PDF
+                </>
               )}
             </Button>
           </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Exact PDF preview — same bytes as download */}
+      <Dialog
+        open={previewOpen}
+        onOpenChange={(next) => {
+          if (!next) {
+            setPreviewOpen(false);
+            revokePreviewUrl();
+          }
+        }}
+      >
+        <DialogContent
+          showCloseButton={false}
+          className="max-w-[960px] w-[calc(100%-1rem)] h-[min(92vh,920px)] rounded-2xl p-0 gap-0 overflow-hidden flex flex-col"
+          onPointerDownOutside={(e) => {
+            if (generating) e.preventDefault();
+          }}
+          onEscapeKeyDown={(e) => {
+            if (generating) e.preventDefault();
+          }}
+        >
+          <DialogHeader className="sr-only">
+            <DialogTitle>Experience certificate preview</DialogTitle>
+            <DialogDescription>
+              Exact PDF preview of the experience certificate before download.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-background/95 px-4 py-3 backdrop-blur-sm">
+            <div className="min-w-0 flex items-center gap-2.5">
+              <div className="shrink-0 rounded-xl border border-border/70 bg-muted/40 p-2 text-foreground">
+                <Eye className="h-4 w-4" />
+              </div>
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold tracking-tight text-foreground">
+                  Certificate preview
+                </p>
+                <p className="truncate text-xs text-muted-foreground">
+                  Exact PDF · {previewFilename || "Experience certificate"}
+                </p>
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl h-9 hidden sm:inline-flex"
+                disabled={busy || !previewUrl}
+                onClick={() => {
+                  setPreviewOpen(false);
+                  revokePreviewUrl();
+                }}
+              >
+                Edit fields
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="rounded-xl h-9 border-emerald-200 text-emerald-700 hover:bg-emerald-50 dark:border-emerald-800 dark:text-emerald-300 dark:hover:bg-emerald-950/40"
+                disabled={busy || !previewUrl || !isValid}
+                onClick={() => void handleShareFromPreview()}
+              >
+                {publishing ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : linkCopied ? (
+                  <Check className="h-4 w-4 mr-2 text-emerald-600" />
+                ) : (
+                  <Share2 className="h-4 w-4 mr-2" />
+                )}
+                <span className="hidden sm:inline">
+                  {linkCopied
+                    ? "Link copied"
+                    : publishedToken
+                      ? "Share link"
+                      : "Publish & share"}
+                </span>
+                <span className="sm:hidden">
+                  {linkCopied ? "Copied" : "Share"}
+                </span>
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                className="rounded-xl h-9"
+                disabled={busy || !previewUrl}
+                onClick={() => void handleDownloadFromPreview()}
+              >
+                {generating ? (
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                ) : (
+                  <Download className="h-4 w-4 mr-2" />
+                )}
+                Download
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                className="rounded-xl h-9 w-9"
+                disabled={busy}
+                aria-label="Close preview"
+                onClick={() => {
+                  setPreviewOpen(false);
+                  revokePreviewUrl();
+                }}
+              >
+                <X className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+
+          <div className="relative min-h-0 flex-1 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/80 via-slate-100 to-slate-200/60 p-3 sm:p-5 dark:from-slate-900 dark:via-slate-950 dark:to-black">
+            {previewUrl ? (
+              <div className="mx-auto flex h-full w-full max-w-[900px] items-stretch justify-center">
+                <div className="h-full w-full overflow-auto hide-scrollbar rounded-xl bg-white shadow-[0_24px_64px_-24px_rgba(15,23,42,0.45)] ring-1 ring-black/10 dark:ring-white/10">
+                  <iframe
+                    title="Experience certificate PDF preview"
+                    src={`${previewUrl}#toolbar=0&navpanes=0&view=FitH`}
+                    className="block h-full w-full min-h-[640px] border-0 bg-white"
+                  />
+                </div>
+              </div>
+            ) : (
+              <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+                Generating preview…
+              </div>
+            )}
+          </div>
         </DialogContent>
       </Dialog>
 

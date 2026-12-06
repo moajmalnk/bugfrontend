@@ -215,6 +215,12 @@ function AppContent() {
   // Native event handlers for document
   const handleNativeContextMenu = (event: MouseEvent) => {
     event.preventDefault();
+    // Opt-out pages (e.g. view-only certificate verify) — no app clipboard menu.
+    const target = event.target as HTMLElement | null;
+    if (target?.closest?.("[data-no-app-context-menu]")) {
+      setContextMenu({ mouseX: null, mouseY: null });
+      return;
+    }
     setContextMenu({
       mouseX: event.clientX,
       mouseY: event.clientY,
