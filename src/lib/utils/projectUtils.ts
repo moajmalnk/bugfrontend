@@ -731,19 +731,31 @@ export function formValuesToPayload(values: ProjectFormValues): CreateProjectDat
 }
 
 /**
- * Why: Sidebar badge and the default Projects list exclude archived rows
- * (matches AdminSidebarCountsController + getAll live non-archived semantics).
+ * Why: Sidebar badge and the default Projects list show live delivery only —
+ * Ongoing projects. Completed, Release Ready, and Archived stay out of the
+ * default catalog (open via Status filter), matching AdminSidebarCountsController.
  */
 export function isProjectInSidebarCatalog(
   project?: { status?: ProjectStatus | string | null } | null
 ): boolean {
-  return project?.status !== 'archived';
+  const status = String(project?.status || 'active').toLowerCase().trim();
+  return status === 'active' || status === '';
 }
 
 export function countSidebarCatalogProjects(
   projects: Array<{ status?: ProjectStatus | string | null }>
 ): number {
   return projects.filter(isProjectInSidebarCatalog).length;
+}
+
+/**
+ * Why: Check-in / checkout “projects you'll work on” uses the same live catalog
+ * as the default Projects list — Ongoing only (not Completed / Release Ready / Archived).
+ */
+export function isProjectOpenForDailyWork(
+  project?: { status?: ProjectStatus | string | null } | null
+): boolean {
+  return isProjectInSidebarCatalog(project);
 }
 
 export function getProjectStatusLabel(status: ProjectStatus): string {

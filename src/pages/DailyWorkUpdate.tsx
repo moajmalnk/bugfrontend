@@ -25,6 +25,17 @@ import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { ClipboardCopy, Clock, FileText, Share2, FolderKanban, PauseCircle, PlayCircle, Search, X, LogOut, Calendar, ListTodo, AlertTriangle, Building2, Home, MapPin, Loader2, LocateFixed, RefreshCw, ShieldAlert, CheckCircle2, ClipboardList, Check } from 'lucide-react';
 import { projectService, Project } from '@/services/projectService';
+import { isProjectOpenForDailyWork } from '@/lib/utils/projectUtils';
+import {
+  buildPlannedProjectPlanRows,
+  clampProjectPlan,
+  extractGeneralPlannedNotes,
+  formatPlannedWorkSummary,
+  normalizePlannedProjectPlanMap,
+  selectedProjectPlansComplete,
+  PROJECT_PLAN_MAX_CHARS,
+  type PlannedProjectPlanMap,
+} from '@/lib/plannedProjectPlans';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { HourPicker } from '@/components/ui/HourPicker';
@@ -89,6 +100,8 @@ type DailyWorkDraftStored = {
   breakEntries: string[];
   selectedProjects: string[];
   plannedWork: string;
+  /** Per-project check-in plans keyed by project id. */
+  projectPlans?: PlannedProjectPlanMap;
   requestAdminApproval: boolean;
   requestedExtraHours: number;
   approvalReason: string;
@@ -312,6 +325,7 @@ export function DailyWorkFlowPanel({
   const [selectedProjects, setSelectedProjects] = useState<string[]>([]);
   const [extraCheckoutProjectIds, setExtraCheckoutProjectIds] = useState<string[]>([]);
   const [plannedWork, setPlannedWork] = useState<string>('');
+  const [projectPlans, setProjectPlans] = useState<PlannedProjectPlanMap>({});
   const [plannedWorkStatus, setPlannedWorkStatus] = useState<StatusOption>('not_started');
   const [workMode, setWorkMode] = useState<WorkMode | null>(null);
   const [officeGeoStatus, setOfficeGeoStatus] = useState<'idle' | 'checking' | 'ok' | 'error'>('idle');
@@ -441,8 +455,22 @@ export function DailyWorkFlowPanel({
   const officeGeoVerified = workMode === 'office' && officeGeoStatus === 'ok' && !!officePosition;
   const checkInLocationReady =
     !!workMode && (workMode === 'wfh' || officeGeoVerified) && officeGeoStatus !== 'checking';
-  const checkInPlanReady = selectedProjects.length > 0 || !!plannedWork.trim();
+  const projectPlansReady = selectedProjectPlansComplete(selectedProjects, projectPlans);
+  const checkInPlanReady =
+    selectedProjects.length > 0
+      ? projectPlansReady
+      : !!plannedWork.trim();
   const canConfirmCheckIn = !verificationRejected && checkInLocationReady && checkInPlanReady;
+
+  const selectedProjectPlanRows = useMemo(
+    () => buildPlannedProjectPlanRows(selectedProjects, projectPlans, projects),
+    [selectedProjects, projectPlans, projects]
+  );
+
+  const composedPlannedWork = useMemo(
+    () => formatPlannedWorkSummary(selectedProjectPlanRows, plannedWork),
+    [selectedProjectPlanRows, plannedWork]
+  );
 
   const clearOfficeGeoState = useCallback(() => {
     setOfficeGeoStatus('idle');
@@ -736,25 +764,21 @@ export function DailyWorkFlowPanel({
 
   const overtimeHours = useMemo(() => requestedExtraHours, [requestedExtraHours]);
   const regularHours = useMemo(() => Math.min(Number(form.hours_today), 8), [form.hours_today]);
+  const openWorkProjects = useMemo(
+    () => projects.filter((project) => isProjectOpenForDailyWork(project)),
+    [projects]
+  );
+
   const filteredProjects = useMemo(() => {
     const query = projectSearch.trim().toLowerCase();
     const list = query
-      ? projects.filter((project) => project.name.toLowerCase().includes(query))
-      : [...projects];
+      ? openWorkProjects.filter((project) =>
+          project.name.toLowerCase().includes(query)
+        )
+      : [...openWorkProjects];
 
-    // Active first, then most open bugs, then most approved updates, then name.
-    const statusRank = (status?: string | null) => {
-      const s = String(status || 'active').toLowerCase();
-      if (s === 'active' || s === '') return 0;
-      if (s === 'release_ready') return 1;
-      if (s === 'completed') return 2;
-      return 3;
-    };
-
+    // Most open bugs first, then most approved updates, then name.
     return [...list].sort((a, b) => {
-      const rankDiff = statusRank(a.status) - statusRank(b.status);
-      if (rankDiff !== 0) return rankDiff;
-
       const aBugs = projectStats[a.id]?.bugs ?? 0;
       const bBugs = projectStats[b.id]?.bugs ?? 0;
       if (bBugs !== aBugs) return bBugs - aBugs;
@@ -765,7 +789,7 @@ export function DailyWorkFlowPanel({
 
       return a.name.localeCompare(b.name);
     });
-  }, [projects, projectSearch, projectStats]);
+  }, [openWorkProjects, projectSearch, projectStats]);
 
   const checkoutProjects = useMemo(() => {
     const byId = new Map(projects.map((p) => [p.id, p]));
@@ -791,10 +815,10 @@ export function DailyWorkFlowPanel({
 
   const assignableCheckoutProjects = useMemo(() => {
     const shown = new Set(checkoutProjects.map((p) => p.id));
-    return [...projects]
+    return openWorkProjects
       .filter((p) => !shown.has(p.id))
       .sort((a, b) => a.name.localeCompare(b.name));
-  }, [projects, checkoutProjects]);
+  }, [openWorkProjects, checkoutProjects]);
 
   const addUnplannedCheckoutProject = useCallback((projectId: string) => {
     if (!projectId) return;
@@ -1203,7 +1227,9 @@ export function DailyWorkFlowPanel({
         break_entries: breakEntries,
         total_break_minutes: getBreakMinutes(breakEntries),
         planned_projects: selectedProjects.length > 0 ? selectedProjects : undefined,
-        planned_work: plannedWork.trim() || undefined,
+        planned_project_plans:
+          selectedProjectPlanRows.length > 0 ? selectedProjectPlanRows : undefined,
+        planned_work: composedPlannedWork || undefined,
         planned_work_status: form.planned_work_status,
         planned_work_notes: form.planned_work_notes || undefined,
         project_updates: projectUpdatesToPayload(projectUpdates),
@@ -1224,6 +1250,7 @@ export function DailyWorkFlowPanel({
       setSelectedProjects([]);
       setExtraCheckoutProjectIds([]);
       setPlannedWork('');
+      setProjectPlans({});
 
       if (currentUser?.id && form.submission_date) {
         clearDailyWorkDraft(currentUser.id, form.submission_date);
@@ -1459,6 +1486,23 @@ export function DailyWorkFlowPanel({
         });
         return;
       }
+      if (selectedProjects.length > 0 && !selectedProjectPlansComplete(selectedProjects, projectPlans)) {
+        toast({
+          title: 'Add a plan for each project',
+          description:
+            'Write what you will work on today for every selected project (at least a short note).',
+          variant: 'destructive',
+        });
+        return;
+      }
+      if (selectedProjects.length === 0 && !plannedWork.trim()) {
+        toast({
+          title: 'Add today’s plan',
+          description: 'Select projects and add plans, or describe planned work without a project.',
+          variant: 'destructive',
+        });
+        return;
+      }
 
       setIsCheckingIn(true);
       await assertDeviceClockMatchesServer('check in');
@@ -1494,14 +1538,21 @@ export function DailyWorkFlowPanel({
         description: 'Processing your check-in',
       });
 
-      // Make API call in background
+      const planRows = buildPlannedProjectPlanRows(
+        selectedProjects,
+        projectPlans,
+        projects
+      );
+
+      // Why: Send general notes separately; server composes planned_work with per-project plans.
       const result = await checkIn(
         serverToday,
         selectedProjects,
         plannedWork,
         form.planned_work_status || 'not_started',
         workMode,
-        locationPayload
+        locationPayload,
+        planRows
       );
 
       // Update with actual server time
@@ -1571,6 +1622,8 @@ export function DailyWorkFlowPanel({
     clearOfficeGeoState,
     serverToday,
     selectedProjects,
+    projectPlans,
+    projects,
     plannedWork,
     form.planned_work_status,
     syncFlowAction,
@@ -1582,11 +1635,23 @@ export function DailyWorkFlowPanel({
   ]);
 
   function handleProjectToggle(projectId: string) {
-    setSelectedProjects(prev =>
-      prev.includes(projectId)
-        ? prev.filter(id => id !== projectId)
-        : [...prev, projectId]
-    );
+    setSelectedProjects((prev) => {
+      if (prev.includes(projectId)) {
+        setProjectPlans((plans) => {
+          if (!(projectId in plans)) return plans;
+          const next = { ...plans };
+          delete next[projectId];
+          return next;
+        });
+        return prev.filter((id) => id !== projectId);
+      }
+      return [...prev, projectId];
+    });
+  }
+
+  function handleProjectPlanChange(projectId: string, value: string) {
+    const next = clampProjectPlan(value);
+    setProjectPlans((prev) => ({ ...prev, [projectId]: next }));
   }
 
   // Live local preview (does not require backend)
@@ -1654,19 +1719,23 @@ export function DailyWorkFlowPanel({
     const sec: string[] = [];
 
     // Add planned projects and work if available
-    if (selectedProjects.length > 0 || plannedWork.trim()) {
+    if (selectedProjects.length > 0 || plannedWork.trim() || selectedProjectPlanRows.length > 0) {
       let plannedSection = `📋 *Planning Details:*\n\n`;
 
-      if (selectedProjects.length > 0) {
+      if (selectedProjectPlanRows.length > 0) {
+        for (const row of selectedProjectPlanRows) {
+          plannedSection += `📁 *${row.project_name}*\n${row.plan}\n\n`;
+        }
+      } else if (selectedProjects.length > 0) {
         const projectNames = projects
-          .filter(p => selectedProjects.includes(p.id))
-          .map(p => p.name)
+          .filter((p) => selectedProjects.includes(p.id))
+          .map((p) => p.name)
           .join(', ');
         plannedSection += `📁 *Projects:* ${projectNames}\n`;
       }
 
       if (plannedWork.trim()) {
-        plannedSection += `\n📝 *Planned Work:*\n${plannedWork.trim()}\n`;
+        plannedSection += `📝 *Other notes:*\n${plannedWork.trim()}\n`;
       }
 
       sec.push(plannedSection);
@@ -1734,7 +1803,7 @@ export function DailyWorkFlowPanel({
 
     const text = sec.length ? header + `\n\n` + sec.join(`\n\n`) : header;
     setTemplate(text);
-  }, [form.submission_date, form.check_in_time, form.hours_today, form.completed_tasks, form.pending_tasks, form.ongoing_tasks, form.notes, form.planned_work_notes, form.planned_work_status, selectedProjects, plannedWork, projects, requestAdminApproval, requestedExtraHours, approvalReason, overtimeHours, regularHours, breakEntries, monthSubmissions, projectUpdates, timeAllocation]);
+  }, [form.submission_date, form.check_in_time, form.hours_today, form.completed_tasks, form.pending_tasks, form.ongoing_tasks, form.notes, form.planned_work_notes, form.planned_work_status, selectedProjects, selectedProjectPlanRows, plannedWork, projects, requestAdminApproval, requestedExtraHours, approvalReason, overtimeHours, regularHours, breakEntries, monthSubmissions, projectUpdates, timeAllocation]);
 
   // Load projects when check-in or checkout dialog opens (not on each project toggle)
   useEffect(() => {
@@ -1768,8 +1837,8 @@ export function DailyWorkFlowPanel({
         // - developer/tester: membership via get_members.php (getAll may return more than assigned)
         const role = String(currentUser?.role || '').toLowerCase();
         const currentUserId = String(currentUser?.id || '').trim();
-        const activeProjects = projectsData.filter(
-          (p) => p.status === 'active' || !p.status
+        const activeProjects = projectsData.filter((p) =>
+          isProjectOpenForDailyWork(p)
         );
 
         if (role === 'admin' || !currentUserId) {
@@ -1876,6 +1945,16 @@ export function DailyWorkFlowPanel({
       cancelled = true;
     };
   }, [isCheckInDialogOpen, isCheckoutWizardOpen, fetchProjectStats, currentUser?.id, currentUser?.role]);
+
+  // Why: Drop closed projects from a stale selection if status changed after draft restore.
+  useEffect(() => {
+    if (!isCheckInDialogOpen || openWorkProjects.length === 0) return;
+    const openIds = new Set(openWorkProjects.map((p) => p.id));
+    setSelectedProjects((prev) => {
+      const next = prev.filter((id) => openIds.has(id));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [isCheckInDialogOpen, openWorkProjects]);
 
   useEffect(() => {
     if (!isCheckoutWizardOpen || checkoutProjects.length === 0) return;
@@ -2030,7 +2109,19 @@ export function DailyWorkFlowPanel({
           setBreakEntries(
             breaksFromRow.length > 0 ? breaksFromRow : parsedBreaks.breakLines
           );
-          setPlannedWork(existingSubmission.planned_work || '');
+          {
+            const plans = normalizePlannedProjectPlanMap(
+              (existingSubmission as { planned_project_plans?: unknown })
+                .planned_project_plans
+            );
+            setProjectPlans(plans);
+            setPlannedWork(
+              extractGeneralPlannedNotes(
+                existingSubmission.planned_work || '',
+                Object.keys(plans).length > 0
+              )
+            );
+          }
           {
             const planned = parsePlannedProjectsFromRow(existingSubmission);
             const updatesMap = projectUpdatesMapFromRow(existingSubmission);
@@ -2080,11 +2171,24 @@ export function DailyWorkFlowPanel({
                 ? draft.selectedProjects
                 : serverPlannedProjects
             );
-            setPlannedWork(
-              draft.plannedWork?.trim()
-                ? draft.plannedWork
-                : serverPlannedWork
-            );
+            {
+              const plans =
+                draft.projectPlans && Object.keys(draft.projectPlans).length > 0
+                  ? normalizePlannedProjectPlanMap(draft.projectPlans)
+                  : normalizePlannedProjectPlanMap(
+                      (existingSubmission as { planned_project_plans?: unknown })
+                        .planned_project_plans
+                    );
+              setProjectPlans(plans);
+              setPlannedWork(
+                draft.plannedWork?.trim()
+                  ? draft.plannedWork
+                  : extractGeneralPlannedNotes(
+                      serverPlannedWork,
+                      Object.keys(plans).length > 0
+                    )
+              );
+            }
             setRequestAdminApproval(false);
             setRequestedExtraHours(0);
             setApprovalReason('');
@@ -2139,10 +2243,18 @@ export function DailyWorkFlowPanel({
             } else {
               setSelectedProjects([]);
             }
-            if (serverPlannedWork) {
-              setPlannedWork(serverPlannedWork);
-            } else {
-              setPlannedWork('');
+            {
+              const plans = normalizePlannedProjectPlanMap(
+                (existingSubmission as { planned_project_plans?: unknown })
+                  .planned_project_plans
+              );
+              setProjectPlans(plans);
+              setPlannedWork(
+                extractGeneralPlannedNotes(
+                  serverPlannedWork,
+                  Object.keys(plans).length > 0
+                )
+              );
             }
             setProjectUpdates(clearProjectUpdateNotes(projectUpdatesMapFromRow(existingSubmission)));
             setExtraCheckoutProjectIds(
@@ -2178,6 +2290,7 @@ export function DailyWorkFlowPanel({
           setBreakEntries(draft.breakEntries || []);
           setSelectedProjects(draft.selectedProjects || []);
           setPlannedWork(draft.plannedWork || '');
+          setProjectPlans(normalizePlannedProjectPlanMap(draft.projectPlans));
           setRequestAdminApproval(false);
           setRequestedExtraHours(0);
           setApprovalReason('');
@@ -2243,6 +2356,7 @@ export function DailyWorkFlowPanel({
       breakEntries,
       selectedProjects,
       plannedWork,
+      projectPlans,
       requestAdminApproval,
       requestedExtraHours,
       approvalReason,
@@ -2271,6 +2385,7 @@ export function DailyWorkFlowPanel({
     breakEntries,
     selectedProjects,
     plannedWork,
+    projectPlans,
     requestAdminApproval,
     requestedExtraHours,
     approvalReason,
@@ -2360,8 +2475,18 @@ export function DailyWorkFlowPanel({
               }
             }
 
-            if (existingSubmission.planned_work) {
-              setPlannedWork(existingSubmission.planned_work);
+            {
+              const plans = normalizePlannedProjectPlanMap(
+                (existingSubmission as { planned_project_plans?: unknown })
+                  .planned_project_plans
+              );
+              setProjectPlans(plans);
+              setPlannedWork(
+                extractGeneralPlannedNotes(
+                  existingSubmission.planned_work || '',
+                  Object.keys(plans).length > 0
+                )
+              );
             }
 
             setProjectUpdates(projectUpdatesMapFromRow(existingSubmission));
@@ -3160,7 +3285,10 @@ export function DailyWorkFlowPanel({
                 {selectedProjects.length > 0 ? (
                   <button
                     type="button"
-                    onClick={() => setSelectedProjects([])}
+                    onClick={() => {
+                      setSelectedProjects([]);
+                      setProjectPlans({});
+                    }}
                     className="ml-auto inline-flex items-center gap-1 rounded-xl bg-primary/10 px-2.5 py-1 text-xs font-semibold text-primary transition-colors hover:bg-primary/15"
                     aria-label="Clear selected projects"
                   >
@@ -3192,20 +3320,28 @@ export function DailyWorkFlowPanel({
                         </div>
                       ))}
                     </div>
-                  ) : projects.length === 0 ? (
-                    <div className="flex flex-col items-center gap-2 py-8 text-center">
+                  ) : openWorkProjects.length === 0 ? (
+                    <div className="flex flex-col items-center gap-2 py-8 text-center px-4">
                       <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted">
                         <FolderKanban className="h-5 w-5 text-muted-foreground" />
                       </div>
-                      <p className="text-sm font-medium text-foreground">No projects assigned</p>
-                      <p className="text-xs text-muted-foreground">Describe your planned work below instead.</p>
+                      <p className="text-sm font-medium text-foreground">
+                        {projects.length > 0
+                          ? 'No open projects for today'
+                          : 'No projects assigned'}
+                      </p>
+                      <p className="text-xs text-muted-foreground max-w-xs">
+                        {projects.length > 0
+                          ? 'Completed and release-ready projects are hidden here. Add planned work below, or ask an admin if you need a project reopened.'
+                          : 'Describe your planned work below instead.'}
+                      </p>
                     </div>
                   ) : filteredProjects.length === 0 ? (
                     <div className="flex flex-col items-center gap-2 py-8 text-center">
                       <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-muted">
                         <Search className="h-5 w-5 text-muted-foreground" />
                       </div>
-                      <p className="text-sm font-medium text-foreground">No projects match “{projectSearch}”</p>
+                      <p className="text-sm font-medium text-foreground">No open projects match “{projectSearch}”</p>
                     </div>
                   ) : (
                     <div className="flex flex-col gap-1">
@@ -3276,37 +3412,127 @@ export function DailyWorkFlowPanel({
               </div>
             </section>
 
-            {/* Planned Work */}
+            {/* Per-project plans */}
+            {selectedProjects.length > 0 ? (
+              <section className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 sm:p-5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span
+                    className={cn(
+                      'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold',
+                      projectPlansReady
+                        ? 'bg-emerald-500 text-white'
+                        : 'bg-primary/10 text-primary'
+                    )}
+                  >
+                    {projectPlansReady ? <Check className="h-3.5 w-3.5" /> : '3'}
+                  </span>
+                  <Label className="text-sm font-semibold text-foreground">
+                    What are you planning on each project?
+                  </Label>
+                  <span className="ml-auto text-xs text-muted-foreground">Required</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Add a short plan for every selected project so your day is clear for you and your lead.
+                </p>
+                <div className="flex flex-col gap-3">
+                  {selectedProjects.map((projectId, index) => {
+                    const project = projects.find((p) => p.id === projectId);
+                    const name = project?.name || 'Project';
+                    const value = projectPlans[projectId] || '';
+                    const ready = value.trim().length >= 3;
+                    return (
+                      <div
+                        key={projectId}
+                        className={cn(
+                          'rounded-xl border bg-background p-3 sm:p-3.5',
+                          ready ? 'border-emerald-500/30' : 'border-border/70'
+                        )}
+                      >
+                        <div className="mb-2 flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-foreground" title={name}>
+                              {name}
+                            </p>
+                            <p className="text-[11px] text-muted-foreground">
+                              Project {index + 1} of {selectedProjects.length}
+                            </p>
+                          </div>
+                          <span
+                            className={cn(
+                              'shrink-0 rounded-xl px-2 py-0.5 text-[10px] font-semibold',
+                              ready
+                                ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                : 'bg-muted text-muted-foreground'
+                            )}
+                          >
+                            {ready ? 'Ready' : 'Needed'}
+                          </span>
+                        </div>
+                        <Textarea
+                          id={`project-plan-${projectId}`}
+                          value={value}
+                          onChange={(e) => handleProjectPlanChange(projectId, e.target.value)}
+                          maxLength={PROJECT_PLAN_MAX_CHARS}
+                          placeholder={`What will you do on ${name} today?\n\n• Bug / task focus\n• Expected outcome`}
+                          className="min-h-[88px] resize-y rounded-xl bg-card text-sm leading-relaxed"
+                          aria-label={`Plan for ${name}`}
+                        />
+                        <div className="mt-1.5 flex justify-end">
+                          <span className="text-[11px] tabular-nums text-muted-foreground">
+                            {value.trim().length}/{PROJECT_PLAN_MAX_CHARS}
+                          </span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
+
+            {/* General / other planned work */}
             <section className="flex flex-col gap-3 rounded-2xl border border-border/60 bg-card p-4 sm:p-5">
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   className={cn(
                     'flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[11px] font-bold',
-                    plannedWork.trim()
+                    (selectedProjects.length > 0 ? plannedWork.trim() : !!plannedWork.trim())
                       ? 'bg-emerald-500 text-white'
                       : 'bg-primary/10 text-primary'
                   )}
                 >
-                  {plannedWork.trim() ? <Check className="h-3.5 w-3.5" /> : '3'}
+                  {(selectedProjects.length > 0 ? plannedWork.trim() : !!plannedWork.trim()) ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : (
+                    selectedProjects.length > 0 ? '4' : '3'
+                  )}
                 </span>
                 <Label htmlFor="planned-work" className="text-sm font-semibold text-foreground">
-                  Planned work for today
+                  {selectedProjects.length > 0
+                    ? 'Other notes for today'
+                    : 'Planned work for today'}
                 </Label>
                 <span className="ml-auto text-xs text-muted-foreground">
-                  {selectedProjects.length > 0 ? 'Optional' : 'Required if no project selected'}
+                  {selectedProjects.length > 0
+                    ? 'Optional'
+                    : 'Required if no project selected'}
                 </span>
               </div>
               <div className="relative">
                 <Textarea
                   id="planned-work"
-                  placeholder={'What will you focus on today?\n\n• Fix authentication bug in login module\n• Review PR #123\n• Update API documentation'}
+                  placeholder={
+                    selectedProjects.length > 0
+                      ? 'Cross-project notes, meetings, or blockers (optional)…'
+                      : 'What will you focus on today?\n\n• Fix authentication bug in login module\n• Review PR #123\n• Update API documentation'
+                  }
                   value={plannedWork}
                   onChange={(e) => setPlannedWork(e.target.value)}
-                  className="min-h-[132px] resize-y rounded-xl bg-background pb-8 text-sm leading-relaxed"
+                  className="min-h-[110px] resize-y rounded-xl bg-background pb-8 text-sm leading-relaxed"
                 />
                 {plannedWork.trim() && (
                   <span className="pointer-events-none absolute bottom-2.5 right-3 rounded-lg bg-muted px-1.5 py-0.5 text-[11px] font-medium tabular-nums text-muted-foreground">
-                    {plannedWork.trim().split('\n').filter(l => l.trim()).length} line{plannedWork.trim().split('\n').filter(l => l.trim()).length !== 1 ? 's' : ''}
+                    {plannedWork.trim().split('\n').filter((l) => l.trim()).length} line
+                    {plannedWork.trim().split('\n').filter((l) => l.trim()).length !== 1 ? 's' : ''}
                   </span>
                 )}
               </div>
@@ -3319,7 +3545,13 @@ export function DailyWorkFlowPanel({
             <div className="flex flex-wrap items-center gap-2 text-xs" aria-live="polite">
               {[
                 { ok: checkInLocationReady, label: workMode === 'wfh' ? 'WFH' : 'Location' },
-                { ok: checkInPlanReady, label: 'Plan' },
+                {
+                  ok: checkInPlanReady,
+                  label:
+                    selectedProjects.length > 0
+                      ? `Plans (${selectedProjects.filter((id) => (projectPlans[id] || '').trim().length >= 3).length}/${selectedProjects.length})`
+                      : 'Plan',
+                },
               ].map(({ ok, label }) => (
                 <span
                   key={label}

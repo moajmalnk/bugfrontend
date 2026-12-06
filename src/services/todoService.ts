@@ -72,6 +72,12 @@ export type WorkSubmission = {
   planned_work_notes?: string;
   planned_projects?: string[];
   planned_work?: string;
+  /** Structured check-in plans keyed per project (also mirrored into planned_work). */
+  planned_project_plans?: Array<{
+    project_id: string;
+    project_name: string;
+    plan: string;
+  }>;
   project_updates?: ProjectWorkUpdate[];
   time_allocation?: {
     lunch_hours: number;
@@ -318,6 +324,11 @@ export async function adminUpdateWorkSubmission(body: {
   planned_work_status?: string | null;
   planned_work_notes?: string | null;
   planned_projects?: string[];
+  planned_project_plans?: Array<{
+    project_id: string;
+    project_name: string;
+    plan: string;
+  }> | null;
   break_entries?: string[];
   total_break_minutes?: number;
   admin_note?: string;
@@ -338,7 +349,12 @@ export async function checkIn(
   plannedWork?: string,
   plannedWorkStatus?: StatusOption,
   workMode?: 'office' | 'wfh',
-  location?: { latitude: number; longitude: number; accuracy?: number | null } | null
+  location?: { latitude: number; longitude: number; accuracy?: number | null } | null,
+  plannedProjectPlans?: Array<{
+    project_id: string;
+    project_name: string;
+    plan: string;
+  }>
 ): Promise<{
   success: boolean;
   check_in_time: string;
@@ -356,6 +372,11 @@ export async function checkIn(
   warning?: string | null;
   restriction_created?: boolean;
   check_in_distance_m?: number | null;
+  planned_project_plans?: Array<{
+    project_id: string;
+    project_name: string;
+    plan: string;
+  }>;
 }> {
   if (!workMode || (workMode !== 'office' && workMode !== 'wfh')) {
     throw new Error('Please select Office or WFH before checking in.');
@@ -366,6 +387,7 @@ export async function checkIn(
     planned_projects: plannedProjects || [],
     planned_work: plannedWork || '',
     planned_work_status: plannedWorkStatus || 'not_started',
+    planned_project_plans: plannedProjectPlans || [],
     work_mode: workMode,
   };
 

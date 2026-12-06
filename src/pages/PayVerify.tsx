@@ -578,6 +578,18 @@ export default function PayVerify() {
   const isAdmin = isSuperAdminUser(user);
   const isRegularAdmin =
     (user?.role || '').toLowerCase() === 'admin' && !isAdmin;
+  // Why: Developer / creator / CODO tester see mostly one self card — keep it full 12-col,
+  // not a half-width tile with empty space. Super Admin roster stays 2-up on xl.
+  const viewerRole = String(user?.role || '').toLowerCase();
+  const fullWidthRosterCards =
+    !isAdmin &&
+    (viewerRole === 'developer' ||
+      viewerRole === 'creator' ||
+      viewerRole === 'tester' ||
+      viewerRole === 'codo_tester');
+  const rosterCardColClass = fullWidthRosterCards
+    ? 'col-span-12'
+    : 'col-span-12 xl:col-span-6';
   const [searchParams, setSearchParams] = useSearchParams();
 
   const month = searchParams.get('month') || defaultPayVerifyYearMonth();
@@ -654,6 +666,7 @@ export default function PayVerify() {
   };
 
   // Why: First visit should land on salary month (previous completed) + Pending tab.
+  // Workforce ports have no All / Account chips — scrub those URL params if present.
   useEffect(() => {
     const next = new URLSearchParams(searchParams);
     let dirty = false;
@@ -664,6 +677,17 @@ export default function PayVerify() {
     if (!searchParams.get('status')) {
       next.set('status', 'pending');
       dirty = true;
+    }
+    if (!isAdmin) {
+      const status = (searchParams.get('status') || '').toLowerCase();
+      if (status === 'all' || status === '') {
+        next.set('status', 'pending');
+        dirty = true;
+      }
+      if (searchParams.get('account')) {
+        next.delete('account');
+        dirty = true;
+      }
     }
     if (dirty) setSearchParams(next, { replace: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- run once on mount for URL defaults
@@ -693,8 +717,23 @@ export default function PayVerify() {
   }, [load]);
 
   useEffect(() => {
-    setExpandedId(null);
-  }, [month, role]);
+    // Why: Workforce ports (developer / creator / tester) open week details by default;
+    // Super Admin keeps cards collapsed until they choose Details.
+    if (!fullWidthRosterCards) {
+      setExpandedId(null);
+      return;
+    }
+    const selfId = user?.id != null ? String(user.id) : '';
+    const roster = data?.roster ?? [];
+    if (roster.length === 0) {
+      setExpandedId(selfId || null);
+      return;
+    }
+    const selfEntry = selfId
+      ? roster.find((entry) => String(entry.user.id) === selfId)
+      : undefined;
+    setExpandedId(selfEntry?.user.id ?? roster[0]?.user.id ?? null);
+  }, [month, role, fullWidthRosterCards, data?.roster, user?.id]);
 
   // Why: if URL month is outside joining→today, snap to the clamped API month.
   useEffect(() => {
@@ -767,6 +806,69 @@ export default function PayVerify() {
     }
     return { pendingEmp, awaitingAdmin, locked, corrections, people: roster.length };
   }, [data]);
+
+  // Why: Workforce ports should only surface the signed-in person’s month — not team roster cards.
+  const selfEntry = useMemo(() => {
+    const roster = data?.roster ?? [];
+    if (roster.length === 0) return null;
+    const selfId = user?.id != null ? String(user.id) : '';
+    if (selfId) {
+      const match = roster.find((entry) => String(entry.user.id) === selfId);
+      if (match) return match;
+    }
+    return fullWidthRosterCards ? roster[0] : null;
+  }, [data?.roster, user?.id, fullWidthRosterCards]);
+
+  const selfMonthSummary = useMemo(() => {
+    if (!selfEntry) return null;
+    const m = selfEntry.month;
+    const rate = Number(
+      selfEntry.rate_info?.current_rate ?? m.hourly_rate_used ?? m.hourly_rate ?? 0
+    );
+    const payStatus = entryPayStatus(selfEntry);
+    const statusLabel =
+      payStatus === 'paid'
+        ? 'Paid'
+        : payStatus === 'completed'
+          ? 'Completed'
+          : 'Pending';
+    const weeksUserDone = selfEntry.weeks.filter((w) => w.employee_status === 'verified').length;
+    const weeksAdminDone = selfEntry.weeks.filter((w) => w.admin_status === 'approved').length;
+
+    // Why: Break adjustments into Holding (advance) vs Deduction for clear salary math.
+    let holdingAmt = 0;
+    let deductionAmt = 0;
+    for (const adj of m.adjustments ?? []) {
+      const amt = Math.abs(Number(adj.amount) || 0);
+      if (amt <= 0) continue;
+      const type = String(adj.type || '').toLowerCase();
+      if (type === 'advance') holdingAmt += amt;
+      else if (type === 'deduction') deductionAmt += amt;
+    }
+    const netAmt = Number(m.net_estimate) || 0;
+    const pendingAmt = payStatus === 'paid' ? 0 : Math.max(0, netAmt);
+    const paidAmt = payStatus === 'paid' ? Math.max(0, netAmt) : 0;
+
+    return {
+      statusLabel,
+      payStatus,
+      hours: formatHours(m.total_hours),
+      days: String(m.worked_days ?? 0),
+      leave: `${m.leave_days ?? 0}d`,
+      ot: formatHours(m.ot_hours),
+      rate: rate > 0 ? `₹${rate}/h` : '—',
+      gross: formatInr(m.gross_estimate),
+      adjustments: formatInr(m.adjustments_total),
+      net: formatInr(m.net_estimate),
+      holding: formatInr(holdingAmt),
+      deduction: formatInr(deductionAmt),
+      pending: formatInr(pendingAmt),
+      paid: formatInr(paidAmt),
+      weeksUserDone,
+      weeksAdminDone,
+      weeksTotal: selfEntry.weeks.length,
+    };
+  }, [selfEntry]);
 
   const closeNote = () => {
     setNoteAction(null);
@@ -1068,17 +1170,30 @@ export default function PayVerify() {
       ]
     : [];
 
+  // Why: Workforce ports only need Pending / Completed / Paid — no All roster tab
+  // and no Active/Inactive account chips (those are Super Admin team filters).
   const statusTabs: {
     value: PayStatusFilter;
     label: string;
     icon: typeof CircleDashed;
     count: number;
   }[] = [
-    { value: 'all', label: 'All', icon: Users, count: statusCounts.all },
+    ...(isAdmin
+      ? [
+          {
+            value: 'all' as const,
+            label: 'All',
+            icon: Users,
+            count: statusCounts.all,
+          },
+        ]
+      : []),
     { value: 'pending', label: 'Pending', icon: CircleDashed, count: statusCounts.pending },
     { value: 'completed', label: 'Completed', icon: CheckCircle2, count: statusCounts.completed },
     { value: 'paid', label: 'Paid', icon: Lock, count: statusCounts.paid },
   ];
+  const showPaidAccountChips = isAdmin && statusFilter === 'paid';
+  const paymentStatusColumns = (statusTabs.length === 3 ? 3 : 4) as 3 | 4;
 
   // Why: Regular Admins must not land on team payroll; Super Admin + workforce only.
   if (isRegularAdmin) {
@@ -1108,8 +1223,9 @@ export default function PayVerify() {
                   </h1>
                   <div className="mt-2 h-1 w-20 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600" />
                   <p className="mt-3 max-w-2xl text-sm font-medium text-muted-foreground sm:text-base">
-                    Confirm weekly hours,
-                    {data?.period_label ? ` · ${data.period_label}` : ''}.
+                    {isAdmin
+                      ? `Confirm weekly hours${data?.period_label ? ` · ${data.period_label}` : ''}.`
+                      : `Your hours for this month${data?.period_label ? ` · ${data.period_label}` : ''}.`}
                   </p>
                 </div>
               </div>
@@ -1178,70 +1294,202 @@ export default function PayVerify() {
         </div>
       </div>
 
-      {/* Pipeline legend */}
-      <div className="rounded-2xl border border-gray-200/50 bg-white/70 p-4 dark:border-gray-700/50 dark:bg-gray-900/70 sm:p-5">
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-semibold text-foreground">Payment status</p>
-          <p className="text-xs text-muted-foreground">Pending → Completed → Paid</p>
-        </div>
-        <div className="grid grid-cols-12 gap-3">
-          {[
-            { label: 'People', value: pipeline.people, icon: Users, tone: 'from-slate-500 to-slate-600' },
-            { label: 'Pending', value: pipeline.pendingEmp, icon: CircleDashed, tone: 'from-gray-500 to-gray-600' },
-            { label: 'Completed', value: pipeline.awaitingAdmin, icon: CheckCircle2, tone: 'from-sky-500 to-blue-600' },
-            { label: 'Corrections', value: pipeline.corrections, icon: AlertTriangle, tone: 'from-amber-500 to-orange-600' },
-            { label: 'Paid', value: pipeline.locked, icon: Lock, tone: 'from-emerald-500 to-teal-600' },
-          ].map((item) => (
-            <div
-              key={item.label}
-              className="col-span-6 rounded-xl border border-gray-200/70 bg-gray-50/80 p-3 dark:border-gray-700/70 dark:bg-gray-800/40 sm:col-span-4 lg:col-span-2 lg:last:col-span-4"
-            >
-              <div className="flex items-center gap-2">
-                <div className={cn('rounded-lg bg-gradient-to-br p-1.5 text-white shadow-sm', item.tone)}>
-                  <item.icon className="h-3.5 w-3.5" />
+      {/* Team pipeline + totals — Super Admin only */}
+      {isAdmin ? (
+        <>
+          <div className="rounded-2xl border border-gray-200/50 bg-white/70 p-4 dark:border-gray-700/50 dark:bg-gray-900/70 sm:p-5">
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-sm font-semibold text-foreground">Payment status</p>
+              <p className="text-xs text-muted-foreground">Pending → Completed → Paid</p>
+            </div>
+            <div className="grid grid-cols-12 gap-3">
+              {[
+                { label: 'People', value: pipeline.people, icon: Users, tone: 'from-slate-500 to-slate-600' },
+                { label: 'Pending', value: pipeline.pendingEmp, icon: CircleDashed, tone: 'from-gray-500 to-gray-600' },
+                { label: 'Completed', value: pipeline.awaitingAdmin, icon: CheckCircle2, tone: 'from-sky-500 to-blue-600' },
+                { label: 'Corrections', value: pipeline.corrections, icon: AlertTriangle, tone: 'from-amber-500 to-orange-600' },
+                { label: 'Paid', value: pipeline.locked, icon: Lock, tone: 'from-emerald-500 to-teal-600' },
+              ].map((item) => (
+                <div
+                  key={item.label}
+                  className="col-span-6 rounded-xl border border-gray-200/70 bg-gray-50/80 p-3 dark:border-gray-700/70 dark:bg-gray-800/40 sm:col-span-4 lg:col-span-2 lg:last:col-span-4"
+                >
+                  <div className="flex items-center gap-2">
+                    <div className={cn('rounded-lg bg-gradient-to-br p-1.5 text-white shadow-sm', item.tone)}>
+                      <item.icon className="h-3.5 w-3.5" />
+                    </div>
+                    <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
+                  </div>
+                  <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{item.value}</p>
                 </div>
-                <p className="text-[11px] font-medium text-muted-foreground">{item.label}</p>
+              ))}
+              <div className="col-span-6 rounded-xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50 to-teal-50 p-3 dark:border-emerald-800/70 dark:from-emerald-950/30 dark:to-teal-950/30 sm:col-span-4 lg:col-span-2">
+                <div className="flex items-center gap-2">
+                  <div className="rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 p-1.5 text-white shadow-sm">
+                    <IndianRupee className="h-3.5 w-3.5" />
+                  </div>
+                  <p className="text-[11px] font-medium text-emerald-800/80 dark:text-emerald-200/80">
+                    Net estimate
+                  </p>
+                </div>
+                <p className="mt-2 text-xl font-bold tabular-nums text-emerald-800 dark:text-emerald-200">
+                  {data ? formatInr(data.totals.net) : '—'}
+                </p>
               </div>
-              <p className="mt-2 text-2xl font-bold tabular-nums text-foreground">{item.value}</p>
             </div>
-          ))}
-          <div className="col-span-6 rounded-xl border border-emerald-200/70 bg-gradient-to-br from-emerald-50 to-teal-50 p-3 dark:border-emerald-800/70 dark:from-emerald-950/30 dark:to-teal-950/30 sm:col-span-4 lg:col-span-2">
-            <div className="flex items-center gap-2">
-              <div className="rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 p-1.5 text-white shadow-sm">
-                <IndianRupee className="h-3.5 w-3.5" />
-              </div>
-              <p className="text-[11px] font-medium text-emerald-800/80 dark:text-emerald-200/80">Net estimate</p>
+          </div>
+
+          {data ? (
+            <div className="grid grid-cols-12 gap-3 sm:gap-4">
+              {[
+                {
+                  label: 'Total hours',
+                  value: formatHours(data.totals.hours),
+                  icon: Calendar,
+                  hint: 'Leave-credited period hours',
+                },
+                {
+                  label: 'Gross',
+                  value: formatInr(data.totals.gross),
+                  icon: Banknote,
+                  hint: 'Hours × rate',
+                },
+                {
+                  label: 'Adjustments',
+                  value: formatInr(data.totals.adjustments),
+                  icon: Pencil,
+                  hint: 'Advances / deductions / credits',
+                },
+                {
+                  label: 'Net pay estimate',
+                  value: formatInr(data.totals.net),
+                  icon: IndianRupee,
+                  hint: 'Gross + adjustments',
+                },
+              ].map((card) => (
+                <div
+                  key={card.label}
+                  className="col-span-6 rounded-2xl border border-gray-200/60 bg-white/80 p-4 dark:border-gray-700/60 dark:bg-gray-900/80 md:col-span-3"
+                >
+                  <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
+                    <card.icon className="h-3.5 w-3.5" />
+                    {card.label}
+                  </div>
+                  <p className="mt-2 text-xl font-bold tabular-nums text-foreground sm:text-2xl">
+                    {card.value}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{card.hint}</p>
+                </div>
+              ))}
             </div>
-            <p className="mt-2 text-xl font-bold tabular-nums text-emerald-800 dark:text-emerald-200">
-              {data ? formatInr(data.totals.net) : '—'}
-            </p>
+          ) : null}
+        </>
+      ) : selfMonthSummary ? (
+        <div className="rounded-2xl border border-gray-200/50 bg-white/70 p-4 dark:border-gray-700/50 dark:bg-gray-900/70 sm:p-5">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-foreground">Your month</p>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                User {selfMonthSummary.weeksUserDone}/{selfMonthSummary.weeksTotal} verified
+                <span className="mx-1.5 text-border">·</span>
+                Admin {selfMonthSummary.weeksAdminDone}/{selfMonthSummary.weeksTotal} approved
+              </p>
+            </div>
+            <span
+              className={cn(
+                'inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-semibold',
+                selfMonthSummary.payStatus === 'paid'
+                  ? 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200'
+                  : selfMonthSummary.payStatus === 'completed'
+                    ? 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-800 dark:bg-sky-950/40 dark:text-sky-200'
+                    : 'border-border bg-muted/60 text-muted-foreground'
+              )}
+            >
+              {selfMonthSummary.payStatus === 'paid' ? (
+                <Lock className="h-3.5 w-3.5" />
+              ) : selfMonthSummary.payStatus === 'completed' ? (
+                <CheckCircle2 className="h-3.5 w-3.5" />
+              ) : (
+                <CircleDashed className="h-3.5 w-3.5" />
+              )}
+              {selfMonthSummary.statusLabel}
+            </span>
+          </div>
+          <div className="grid grid-cols-12 gap-3">
+            {(
+              [
+                { label: 'Hours', value: selfMonthSummary.hours, icon: Calendar, hint: 'Leave-credited hours', tone: 'slate' },
+                { label: 'Days', value: selfMonthSummary.days, icon: Users, hint: 'Worked days', tone: 'slate' },
+                { label: 'Leave', value: selfMonthSummary.leave, icon: CircleDashed, hint: 'Leave days', tone: 'slate' },
+                { label: 'OT', value: selfMonthSummary.ot, icon: AlertTriangle, hint: 'Approved overtime', tone: 'amber' },
+                { label: 'Rate', value: selfMonthSummary.rate, icon: Banknote, hint: 'Hourly rate', tone: 'slate' },
+                { label: 'Gross', value: selfMonthSummary.gross, icon: Pencil, hint: 'Hours × rate', tone: 'slate' },
+                { label: 'Adjustments', value: selfMonthSummary.adjustments, icon: Pencil, hint: 'Net of all adjustments', tone: 'slate' },
+                { label: 'Net estimate', value: selfMonthSummary.net, icon: IndianRupee, hint: 'Gross + adjustments', tone: 'emerald' },
+                { label: 'Holding', value: selfMonthSummary.holding, icon: Wallet, hint: 'Salary advance held', tone: 'amber' },
+                { label: 'Deduction', value: selfMonthSummary.deduction, icon: Landmark, hint: 'Deductions this month', tone: 'rose' },
+                { label: 'Pending', value: selfMonthSummary.pending, icon: CircleDashed, hint: 'Still awaiting payout', tone: 'slate' },
+                { label: 'Paid', value: selfMonthSummary.paid, icon: Lock, hint: 'Locked & paid out', tone: 'emerald' },
+              ] as const
+            ).map((card) => {
+              const emphasize = card.tone === 'emerald';
+              const toneClass =
+                card.tone === 'emerald'
+                  ? 'from-emerald-500 to-teal-600'
+                  : card.tone === 'amber'
+                    ? 'from-amber-500 to-orange-600'
+                    : card.tone === 'rose'
+                      ? 'from-rose-500 to-pink-600'
+                      : 'from-slate-500 to-slate-600';
+              const shellClass =
+                card.tone === 'emerald'
+                  ? 'border-emerald-200/70 bg-gradient-to-br from-emerald-50 to-teal-50 dark:border-emerald-800/70 dark:from-emerald-950/30 dark:to-teal-950/30'
+                  : card.tone === 'amber'
+                    ? 'border-amber-200/70 bg-amber-50/50 dark:border-amber-900/50 dark:bg-amber-950/20'
+                    : card.tone === 'rose'
+                      ? 'border-rose-200/70 bg-rose-50/50 dark:border-rose-900/50 dark:bg-rose-950/20'
+                      : 'border-gray-200/70 bg-gray-50/80 dark:border-gray-700/70 dark:bg-gray-800/40';
+              return (
+                <div
+                  key={card.label}
+                  className={cn('col-span-6 rounded-xl border p-3 sm:col-span-4 lg:col-span-3', shellClass)}
+                >
+                  <div className="flex items-center gap-2">
+                    <div className={cn('rounded-lg bg-gradient-to-br p-1.5 text-white shadow-sm', toneClass)}>
+                      <card.icon className="h-3.5 w-3.5" />
+                    </div>
+                    <p
+                      className={cn(
+                        'text-[11px] font-medium',
+                        emphasize
+                          ? 'text-emerald-800/80 dark:text-emerald-200/80'
+                          : 'text-muted-foreground'
+                      )}
+                    >
+                      {card.label}
+                    </p>
+                  </div>
+                  <p
+                    className={cn(
+                      'mt-2 text-xl font-bold tabular-nums sm:text-2xl',
+                      emphasize
+                        ? 'text-emerald-800 dark:text-emerald-200'
+                        : card.tone === 'rose'
+                          ? 'text-rose-800 dark:text-rose-200'
+                          : card.tone === 'amber'
+                            ? 'text-amber-900 dark:text-amber-200'
+                            : 'text-foreground'
+                    )}
+                  >
+                    {card.value}
+                  </p>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{card.hint}</p>
+                </div>
+              );
+            })}
           </div>
         </div>
-      </div>
-
-      {/* Totals strip */}
-      {data && (
-        <div className="grid grid-cols-12 gap-3 sm:gap-4">
-          {[
-            { label: 'Total hours', value: formatHours(data.totals.hours), icon: Calendar, hint: 'Leave-credited period hours' },
-            { label: 'Gross', value: formatInr(data.totals.gross), icon: Banknote, hint: 'Hours × rate' },
-            { label: 'Adjustments', value: formatInr(data.totals.adjustments), icon: Pencil, hint: 'Advances / deductions / credits' },
-            { label: 'Net pay estimate', value: formatInr(data.totals.net), icon: IndianRupee, hint: 'Gross + adjustments' },
-          ].map((card) => (
-            <div
-              key={card.label}
-              className="col-span-6 rounded-2xl border border-gray-200/60 bg-white/80 p-4 dark:border-gray-700/60 dark:bg-gray-900/80 md:col-span-3"
-            >
-              <div className="flex items-center gap-2 text-xs font-medium text-muted-foreground">
-                <card.icon className="h-3.5 w-3.5" />
-                {card.label}
-              </div>
-              <p className="mt-2 text-xl font-bold tabular-nums text-foreground sm:text-2xl">{card.value}</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">{card.hint}</p>
-            </div>
-          ))}
-        </div>
-      )}
+      ) : null}
 
       {/* Filters */}
       <div className="relative overflow-hidden rounded-2xl">
@@ -1253,11 +1501,11 @@ export default function PayVerify() {
               Payment status
             </p>
             <Tabs
-              value={statusFilter}
+              value={statusFilter === 'all' && !isAdmin ? 'pending' : statusFilter}
               onValueChange={(v) => setStatusFilter(v as PayStatusFilter)}
             >
               <ListPageTabsShell
-                columns={4}
+                columns={paymentStatusColumns}
                 underlayClassName="from-emerald-50/40 to-teal-50/30 dark:from-emerald-950/20 dark:to-teal-950/10"
               >
                 {statusTabs.map((tab) => (
@@ -1282,7 +1530,7 @@ export default function PayVerify() {
                 ))}
               </ListPageTabsShell>
             </Tabs>
-            {statusFilter === 'paid' ? (
+            {showPaidAccountChips ? (
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                   Account
@@ -1366,18 +1614,18 @@ export default function PayVerify() {
             </div>
           ) : null}
 
-          <div className="grid grid-cols-12 items-center gap-3">
-            <div className="relative col-span-12 min-w-0 lg:col-span-9">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value.slice(0, 80))}
-                placeholder="Search by name or username…"
-                className="h-11 rounded-xl border-2 pl-9"
-                maxLength={80}
-              />
-            </div>
-            {isAdmin ? (
+          {isAdmin ? (
+            <div className="grid grid-cols-12 items-center gap-3">
+              <div className="relative col-span-12 min-w-0 lg:col-span-9">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value.slice(0, 80))}
+                  placeholder="Search by name or username…"
+                  className="h-11 rounded-xl border-2 pl-9"
+                  maxLength={80}
+                />
+              </div>
               <div className="col-span-12 flex flex-wrap gap-2 lg:col-span-3 lg:justify-end">
                 <Button
                   type="button"
@@ -1400,16 +1648,16 @@ export default function PayVerify() {
                   </Button>
                 )}
               </div>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
         </div>
       </div>
 
       {/* Body */}
       {loading ? (
         <div className="grid grid-cols-12 gap-4">
-          {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="col-span-12 xl:col-span-6">
+          {Array.from({ length: fullWidthRosterCards ? 1 : 4 }).map((_, i) => (
+            <div key={i} className={rosterCardColClass}>
               <RosterCardSkeleton />
             </div>
           ))}
@@ -1489,7 +1737,10 @@ export default function PayVerify() {
             return (
               <article
                 key={entry.user.id}
-                className="@container col-span-12 flex flex-col gap-4 rounded-2xl border border-gray-200/60 bg-white/85 p-4 shadow-sm dark:border-gray-700/60 dark:bg-gray-900/85 sm:p-5 xl:col-span-6"
+                className={cn(
+                  '@container flex flex-col gap-4 rounded-2xl border border-gray-200/60 bg-white/85 p-4 shadow-sm dark:border-gray-700/60 dark:bg-gray-900/85 sm:p-5',
+                  rosterCardColClass
+                )}
               >
                 {/* Card header */}
                 <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1908,19 +2159,21 @@ export default function PayVerify() {
                     <p className="text-[11px] text-muted-foreground">{employeeMonthHint}</p>
                   ) : null}
                   <div className="grid grid-cols-12 gap-2">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    className="col-span-12 h-11 min-w-0 justify-center rounded-xl px-3 @sm:col-span-6"
-                    onClick={() =>
-                      navigate(
-                        `/${(user?.role || 'admin').toLowerCase()}/users/${entry.user.id}`
-                      )
-                    }
-                  >
-                    <UserRound className="mr-1.5 h-4 w-4 shrink-0" />
-                    <span className="truncate">Profile details</span>
-                  </Button>
+                  {isAdmin ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      className="col-span-12 h-11 min-w-0 justify-center rounded-xl px-3 @sm:col-span-6"
+                      onClick={() =>
+                        navigate(
+                          `/${(user?.role || 'admin').toLowerCase()}/users/${entry.user.id}`
+                        )
+                      }
+                    >
+                      <UserRound className="mr-1.5 h-4 w-4 shrink-0" />
+                      <span className="truncate">Profile details</span>
+                    </Button>
+                  ) : null}
                   {(self || isAdmin) && m.employee_status !== 'verified' && !monthLocked && (
                     <>
                       <Button

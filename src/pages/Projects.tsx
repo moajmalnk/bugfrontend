@@ -719,30 +719,35 @@ const Projects = () => {
     } else if (statusFilter === "overdue") {
       filtered = filtered.filter(
         (project) =>
+          isProjectInSidebarCatalog(project) &&
           getDeadlineTimerReminder(project.deadline_date, project.status).tone ===
           "overdue"
       );
     } else if (statusFilter === "due_today") {
       filtered = filtered.filter(
         (project) =>
+          isProjectInSidebarCatalog(project) &&
           getDeadlineTimerReminder(project.deadline_date, project.status).tone ===
           "today"
       );
     } else if (statusFilter === "due_soon") {
       filtered = filtered.filter(
         (project) =>
+          isProjectInSidebarCatalog(project) &&
           getDeadlineTimerReminder(project.deadline_date, project.status).tone ===
           "soon"
       );
     } else if (statusFilter === "no_dates") {
       filtered = filtered.filter(
         (project) =>
-          project.status !== "archived" && !hasProjectTimelineDates(project)
+          isProjectInSidebarCatalog(project) && !hasProjectTimelineDates(project)
       );
     } else if (statusFilter !== "all") {
       filtered = filtered.filter((project) => project.status === statusFilter);
     } else if (!searchQuery.trim()) {
-      filtered = filtered.filter((project) => project.status !== "archived");
+      // Why: Default All Status hides closed/archived like the archived-only vault —
+      // Completed / Release Ready / Archived stay behind their Status filter.
+      filtered = filtered.filter((project) => isProjectInSidebarCatalog(project));
     }
 
     if (categoryFilter === "none") {
@@ -1638,6 +1643,11 @@ const Projects = () => {
               <Card
                 className={`group relative overflow-hidden rounded-2xl border border-gray-200/60 dark:border-gray-800/60 bg-white/80 dark:bg-gray-900/80 backdrop-blur-sm flex flex-col h-full shadow-sm transition-all duration-300 ${
                   isAssigned ? "hover:shadow-2xl" : "border-dashed"
+                } ${
+                  project.status === "completed" ||
+                  project.status === "release_ready"
+                    ? "opacity-90"
+                    : ""
                 }`}
               >
                 <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-blue-50/40 via-transparent to-emerald-50/40 dark:from-blue-950/15 dark:via-transparent dark:to-emerald-950/15 opacity-0 group-hover:opacity-100 transition-opacity duration-300"></div>
@@ -1738,6 +1748,10 @@ const Projects = () => {
                         project.status,
                         { isAmc: projectIsAmc(project) }
                       );
+                      const isClosedDelivery =
+                        !projectIsAmc(project) &&
+                        (project.status === "completed" ||
+                          project.status === "release_ready");
 
                       return (
                         <div className="rounded-xl border border-border/60 bg-muted/25 dark:bg-muted/15 px-2.5 py-2.5 space-y-2">
@@ -1757,11 +1771,13 @@ const Projects = () => {
                             <Timer className="h-3.5 w-3.5 mt-0.5 shrink-0 opacity-80" />
                             <div className="min-w-0 flex-1">
                               <p className="text-[10px] font-semibold uppercase tracking-wide opacity-80">
-                                Deadline reminder
+                                {isClosedDelivery
+                                  ? "Delivery status"
+                                  : "Deadline reminder"}
                               </p>
                               <p className="text-xs sm:text-sm font-bold leading-snug break-words">
                                 {timer.label}
-                                {deadlineLabel.date ? (
+                                {!isClosedDelivery && deadlineLabel.date ? (
                                   <span className="font-medium opacity-80">
                                     {" "}
                                     · {deadlineLabel.date}
