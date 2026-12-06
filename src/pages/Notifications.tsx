@@ -389,7 +389,17 @@ export default function Notifications() {
         const projectId = notification.project_id || notification.entity_id;
         path = `/${role}/projects/${projectId}/compliance`;
       } else if (notification.entity_type === 'codo' || notification.entity_type === 'codo_rule') {
-        path = `/${role}/common-codo`;
+        // Why: Open the exact rule card (same deep-link as WhatsApp / email).
+        const params = new URLSearchParams({ tab: 'all' });
+        const ruleKey = String(
+          notification.bug_title || notification.rule_key || ''
+        ).trim();
+        if (ruleKey) params.set('focus', ruleKey);
+        const status = String(notification.status || '').toLowerCase();
+        if (status === 'doubt') params.set('section', 'doubt');
+        else if (status === 'not_required') params.set('section', 'not_required');
+        else if (status === 'acknowledged') params.set('section', 'acknowledged');
+        path = `/${role}/common-codo?${params.toString()}`;
       }
       
       if (path) {
