@@ -19,6 +19,9 @@ const repoRoot = join(scriptDir, '../..');
 
 const targets: Record<CodoAgentExportId, string> = {
   cursor: join(repoRoot, '.cursor/rules/bugricer-codo.mdc'),
+  claude: join(repoRoot, 'CLAUDE.md'),
+  copilot: join(repoRoot, '.github/copilot-instructions.md'),
+  windsurf: join(repoRoot, '.windsurfrules'),
   antigravity: join(repoRoot, 'docs/ANTIGRAVITY_RULES.md'),
   'android-studio': join(repoRoot, 'AI_GUIDELINES.md'),
   generic: join(repoRoot, 'AGENTS.md'),
@@ -27,6 +30,7 @@ const targets: Record<CodoAgentExportId, string> = {
 const rules = getBuiltinCodoRulesForExport();
 mkdirSync(join(repoRoot, '.cursor/rules'), { recursive: true });
 mkdirSync(join(repoRoot, 'docs'), { recursive: true });
+mkdirSync(join(repoRoot, '.github'), { recursive: true });
 mkdirSync(join(repoRoot, '.vscode'), { recursive: true });
 
 for (const fmt of CODO_AGENT_EXPORT_FORMATS) {

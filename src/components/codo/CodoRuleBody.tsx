@@ -141,7 +141,7 @@ export function CodoRuleBody({
         {showReqMl ? (
           <li className="flex gap-2.5 min-w-0">
             <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full border border-muted-foreground/50" />
-            <p className="min-w-0 break-words text-muted-foreground" lang="ml">
+            <p className="min-w-0 flex-1 break-words text-muted-foreground" lang="ml">
               <span className="font-semibold text-foreground">Malayalam:</span>{' '}
               <span className="text-foreground/90">{malayalam}</span>
             </p>
@@ -203,7 +203,7 @@ export function CodoRuleBody({
         {examples?.bad ? (
           <li className="flex gap-2.5 min-w-0">
             <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full border border-muted-foreground/50" />
-            <div className="min-w-0 space-y-1.5">
+            <div className="min-w-0 flex-1 space-y-1.5">
               <p className="flex items-center gap-1.5 font-semibold text-rose-600 dark:text-rose-400">
                 <XCircle className="h-3.5 w-3.5 shrink-0" />
                 Bad

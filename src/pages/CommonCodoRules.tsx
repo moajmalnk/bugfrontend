@@ -22,6 +22,7 @@ import {
   developerTrack,
   ruleOnDeveloperTrack,
 } from '@/lib/codo/codoDeveloperTrack';
+import { parseCodoRuleDescription } from '@/lib/codo/sopRuleExamples';
 import { CodoRuleDialog } from '@/components/codo/CodoRuleDialog';
 import { Button } from '@/components/ui/button';
 import {
@@ -78,6 +79,8 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   CircleHelp,
   ClipboardCheck,
   Code2,
@@ -110,6 +113,26 @@ const CODO_READING_STORAGE = 'codo-reading-rule';
 
 function codoRuleDomId(ruleKey: string): string {
   return `codo-rule-${ruleKey}`;
+}
+
+function codoRuleHeading(rule: Pick<CodoCommonRule, 'title' | 'subtitle'>): string {
+  const subtitle = rule.subtitle?.trim();
+  if (subtitle && /^\s*(Rule|QA Stress)\s+\d+/i.test(subtitle)) {
+    return `${subtitle}: ${rule.title}`;
+  }
+  return rule.title;
+}
+
+function readInitialExpandedRuleKey(): string | null {
+  try {
+    return (
+      new URLSearchParams(window.location.search).get(CODO_FOCUS_PARAM) ||
+      sessionStorage.getItem(CODO_READING_STORAGE) ||
+      null
+    );
+  } catch {
+    return null;
+  }
 }
 
 const DEVELOPER_TRACK_COPY: Record<
@@ -302,6 +325,10 @@ export default function CommonCodoRules() {
   const [deleting, setDeleting] = useState(false);
   const [acknowledgingId, setAcknowledgingId] = useState<number | null>(null);
   const [expandedAck, setExpandedAck] = useState<Record<number, boolean>>({});
+  /** Why: accordion — one full rule open at a time so mobile lists stay scannable. */
+  const [expandedRuleKey, setExpandedRuleKey] = useState<string | null>(
+    readInitialExpandedRuleKey
+  );
   const [isDownloadingReport, setIsDownloadingReport] = useState(false);
   const [isMobileTabSelectorOpen, setIsMobileTabSelectorOpen] = useState(false);
   const [contentLang, setContentLang] = useState<CodoContentLang>(() =>
@@ -551,28 +578,38 @@ export default function CommonCodoRules() {
     return filtered;
   }, [filtered, activeTab]);
 
-  /** Why: split the list so “what I still owe” vs “already done” is obvious at a glance. */
-  const { pendingRules, acknowledgedRules, otherRespondedRules, referenceRules } =
-    useMemo(() => {
-      const pending: CodoCommonRule[] = [];
-      const acknowledged: CodoCommonRule[] = [];
-      const other: CodoCommonRule[] = [];
-      const reference: CodoCommonRule[] = [];
-      for (const rule of listFiltered) {
-        const status = userAckStatus(rule);
-        const must = !!rule.acknowledgements?.current_user_must_acknowledge;
-        if (!status && must) pending.push(rule);
-        else if (status === 'acknowledged') acknowledged.push(rule);
-        else if (status === 'doubt' || status === 'not_required') other.push(rule);
-        else reference.push(rule);
-      }
-      return {
-        pendingRules: pending,
-        acknowledgedRules: acknowledged,
-        otherRespondedRules: other,
-        referenceRules: reference,
-      };
-    }, [listFiltered]);
+  /** Why: Not acknowledged → Doubt → Acknowledged (asc). Finished lists stay Rule 1…N. */
+  const {
+    pendingRules,
+    doubtRules,
+    acknowledgedRules,
+    notRequiredRules,
+    referenceRules,
+  } = useMemo(() => {
+    const byAsc = (a: CodoCommonRule, b: CodoCommonRule) =>
+      a.sort_order - b.sort_order || a.id - b.id;
+    const pending: CodoCommonRule[] = [];
+    const doubt: CodoCommonRule[] = [];
+    const acknowledged: CodoCommonRule[] = [];
+    const notRequired: CodoCommonRule[] = [];
+    const reference: CodoCommonRule[] = [];
+    for (const rule of listFiltered) {
+      const status = userAckStatus(rule);
+      const must = !!rule.acknowledgements?.current_user_must_acknowledge;
+      if (!status && must) pending.push(rule);
+      else if (status === 'doubt') doubt.push(rule);
+      else if (status === 'acknowledged') acknowledged.push(rule);
+      else if (status === 'not_required') notRequired.push(rule);
+      else reference.push(rule);
+    }
+    return {
+      pendingRules: [...pending].sort(byAsc),
+      doubtRules: [...doubt].sort(byAsc),
+      acknowledgedRules: [...acknowledged].sort(byAsc),
+      notRequiredRules: [...notRequired].sort(byAsc),
+      referenceRules: [...reference].sort(byAsc),
+    };
+  }, [listFiltered]);
 
   const analyticsCompletion = useMemo(
     () => (canViewAnalytics ? computeAnalyticsCompletion(rules) : 0),
@@ -755,6 +792,7 @@ export default function CommonCodoRules() {
       return;
     }
     readingKeyRef.current = key;
+    setExpandedRuleKey(key);
     allowReadingTrackRef.current = false;
     const timer = window.setTimeout(() => {
       el.scrollIntoView({ block: 'start', behavior: 'smooth' });
@@ -965,11 +1003,34 @@ export default function CommonCodoRules() {
   const defaultPhase: CodoRulePhase =
     activeTab === 'tester' || activeTab === 'project' ? activeTab : 'developer';
 
-  const renderRuleCard = (rule: CodoCommonRule, sectionKey?: string) => {
+  const openRuleAndScroll = useCallback((ruleKey: string) => {
+    setExpandedRuleKey(ruleKey);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById(codoRuleDomId(ruleKey))
+        ?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    });
+  }, []);
+
+  const renderRuleCard = (
+    rule: CodoCommonRule,
+    sectionKey?: string,
+    sectionRules: CodoCommonRule[] = [],
+    ruleIndex = -1
+  ) => {
     const meta = PHASE_META[rule.phase];
     const Icon = meta.icon;
     const ack = rule.acknowledgements;
     const ackOpen = !!expandedAck[rule.id];
+    const isExpanded = expandedRuleKey === rule.rule_key;
+    const { requirement: requirementPreview } = parseCodoRuleDescription(
+      rule.description || ''
+    );
+    const prevRule = ruleIndex > 0 ? sectionRules[ruleIndex - 1] : null;
+    const nextRule =
+      ruleIndex >= 0 && ruleIndex < sectionRules.length - 1
+        ? sectionRules[ruleIndex + 1]
+        : null;
     const userStatus = userAckStatus(rule);
     const responded = ack?.responded_count ?? ack?.acknowledged_count ?? 0;
     const ackPct =
@@ -978,9 +1039,14 @@ export default function CommonCodoRules() {
         : 0;
     const allDone = ack ? ack.pending_count === 0 && ack.required_total > 0 : false;
     const canRespond = !!ack && (ack.current_user_must_acknowledge || !!userStatus);
-    // Why: keep action buttons visible after respond so the filled “Acknowledge”
-    // state is obvious — not only a quiet text label.
-    const showChoiceButtons = canRespond;
+    // Why: once acknowledged, the green status line is enough — hide the three
+    // choice buttons. Keep them while pending or after Doubt so the user can
+    // still switch (including Acknowledge / Not required).
+    const showChoiceButtons =
+      !!ack &&
+      (ack.current_user_must_acknowledge ||
+        userStatus === 'doubt' ||
+        userStatus === 'not_required');
     const savingThis = acknowledgingId === rule.id;
 
     return (
@@ -1009,9 +1075,11 @@ export default function CommonCodoRules() {
           </div>
 
           <div className="min-w-0 flex-1 overflow-hidden">
-            <div className="flex items-start justify-between gap-2 min-w-0">
-              <div className="min-w-0 flex-1 space-y-2">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
+            {/* Why: Keep Copy prompt / edit on the badge row only — beside the full
+                rule body they steal width on mobile and crush Requirement text. */}
+            <div className="flex flex-col gap-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1.5">
                   <span
                     className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${meta.badge}`}
                   >
@@ -1044,62 +1112,137 @@ export default function CommonCodoRules() {
                   ) : null}
                 </div>
 
-                <CodoRuleBody
-                  ruleKey={rule.rule_key}
-                  subtitle={rule.subtitle}
-                  title={rule.title}
-                  description={rule.description}
-                  contentLang={contentLang}
-                  showIdePrompt={false}
-                />
-
-                {rule.phase === 'project' && (rule.projects?.length || 0) > 0 ? (
-                  <div className="flex flex-wrap gap-1.5 pt-0.5">
-                    {rule.projects!.map((p) => (
-                      <span
-                        key={p.id}
-                        className="inline-flex items-center gap-1 rounded-md border border-violet-200 dark:border-violet-800 bg-violet-50 dark:bg-violet-950/40 px-2 py-0.5 text-[11px] font-medium text-violet-800 dark:text-violet-200 max-w-full"
-                      >
-                        <FolderKanban className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{p.name}</span>
-                      </span>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-end gap-1.5 sm:gap-2 shrink-0 -mt-0.5">
-                <CodoRuleIdePromptButton
-                  rule={{
-                    ruleKey: rule.rule_key,
-                    title: rule.title,
-                    subtitle: rule.subtitle,
-                    description: rule.description,
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 rounded-lg text-gray-500 hover:text-gray-900 dark:hover:text-white"
-                  onClick={() => openEdit(rule)}
-                  aria-label="Edit rule"
-                >
-                  <Pencil className="h-4 w-4" />
-                </Button>
-                {canDelete ? (
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5 sm:gap-2">
+                  <CodoRuleIdePromptButton
+                    rule={{
+                      ruleKey: rule.rule_key,
+                      title: rule.title,
+                      subtitle: rule.subtitle,
+                      description: rule.description,
+                    }}
+                  />
                   <Button
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 rounded-lg text-gray-500 hover:text-destructive"
-                    onClick={() => setDeleteTarget(rule)}
-                    aria-label="Delete rule"
+                    className="h-8 w-8 rounded-lg text-gray-500 hover:text-gray-900 dark:hover:text-white"
+                    onClick={() => openEdit(rule)}
+                    aria-label="Edit rule"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Pencil className="h-4 w-4" />
                   </Button>
-                ) : null}
+                  {canDelete ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 rounded-lg text-gray-500 hover:text-destructive"
+                      onClick={() => setDeleteTarget(rule)}
+                      aria-label="Delete rule"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  ) : null}
+                </div>
               </div>
+
+              <button
+                type="button"
+                className="flex w-full min-w-0 items-start gap-2 rounded-xl text-left transition-colors hover:bg-muted/40 -mx-1 px-1 py-1"
+                aria-expanded={isExpanded}
+                onClick={() =>
+                  setExpandedRuleKey(isExpanded ? null : rule.rule_key)
+                }
+              >
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    <h3 className="text-sm sm:text-base font-semibold text-foreground leading-snug break-words">
+                      {codoRuleHeading(rule)}
+                    </h3>
+                    <span className="inline-flex items-center rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                      {rule.rule_key}
+                    </span>
+                  </div>
+                  {!isExpanded && requirementPreview ? (
+                    <p className="line-clamp-2 text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                      {requirementPreview}
+                    </p>
+                  ) : null}
+                  {!isExpanded ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-cyan-700 dark:text-cyan-300">
+                      Tap to read
+                      <ChevronDown className="h-3.5 w-3.5" />
+                    </span>
+                  ) : null}
+                </div>
+                <ChevronDown
+                  className={cn(
+                    'mt-1 h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200',
+                    isExpanded && 'rotate-180'
+                  )}
+                />
+              </button>
+
+              {isExpanded ? (
+                <>
+                  <CodoRuleBody
+                    ruleKey={rule.rule_key}
+                    subtitle={rule.subtitle}
+                    title={rule.title}
+                    description={rule.description}
+                    contentLang={contentLang}
+                    showIdePrompt={false}
+                    hideHeading
+                  />
+
+                  {rule.phase === 'project' && (rule.projects?.length || 0) > 0 ? (
+                    <div className="flex flex-wrap gap-1.5 pt-0.5">
+                      {rule.projects!.map((p) => (
+                        <span
+                          key={p.id}
+                          className="inline-flex max-w-full items-center gap-1 rounded-md border border-violet-200 bg-violet-50 px-2 py-0.5 text-[11px] font-medium text-violet-800 dark:border-violet-800 dark:bg-violet-950/40 dark:text-violet-200"
+                        >
+                          <FolderKanban className="h-3 w-3 shrink-0" />
+                          <span className="truncate">{p.name}</span>
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="rounded-xl h-8 px-2.5 text-xs"
+                      disabled={!prevRule}
+                      onClick={() =>
+                        prevRule && openRuleAndScroll(prevRule.rule_key)
+                      }
+                    >
+                      <ChevronLeft className="mr-1 h-3.5 w-3.5" />
+                      Previous
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="rounded-xl h-8 px-2.5 text-xs font-semibold"
+                      disabled={!nextRule}
+                      onClick={() => {
+                        if (!nextRule) {
+                          setExpandedRuleKey(null);
+                          return;
+                        }
+                        openRuleAndScroll(nextRule.rule_key);
+                      }}
+                    >
+                      Next rule
+                      <ChevronRight className="ml-1 h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                </>
+              ) : null}
             </div>
 
             {ack &&
@@ -1466,7 +1609,7 @@ export default function CommonCodoRules() {
                   {isAnalytics
                     ? 'Open analytics or filter by phase'
                     : isExport
-                      ? 'Export agent rule files plus the developer IDE setup kit (settings, startup checks, extensions)'
+                      ? 'Export Cursor, Claude Code, Copilot, Windsurf packs plus the IDE setup kit'
                       : 'Filter CODO rules by phase'}
                 </DrawerDescription>
               </DrawerHeader>
@@ -1810,6 +1953,13 @@ export default function CommonCodoRules() {
                       tone: 'pending' as const,
                     },
                     {
+                      key: 'doubt',
+                      title: 'Doubt',
+                      hint: 'Rules you marked as doubt',
+                      rules: doubtRules,
+                      tone: 'other' as const,
+                    },
+                    {
                       key: 'acknowledged',
                       title: 'Acknowledged',
                       hint: 'Rules you have already acknowledged',
@@ -1817,10 +1967,10 @@ export default function CommonCodoRules() {
                       tone: 'done' as const,
                     },
                     {
-                      key: 'other',
-                      title: 'Other responses',
-                      hint: 'Doubt or not required',
-                      rules: otherRespondedRules,
+                      key: 'not_required',
+                      title: 'Not required',
+                      hint: 'Marked not required for you',
+                      rules: notRequiredRules,
                       tone: 'other' as const,
                     },
                     {
@@ -1872,8 +2022,10 @@ export default function CommonCodoRules() {
                         </span>
                         <span className="text-xs text-muted-foreground">{section.hint}</span>
                       </div>
-                      <div className="grid gap-3 sm:gap-4 grid-cols-1 min-w-0">
-                        {section.rules.map((rule) => renderRuleCard(rule, section.key))}
+                      <div className="grid gap-2 sm:gap-3 grid-cols-1 min-w-0">
+                        {section.rules.map((rule, index) =>
+                          renderRuleCard(rule, section.key, section.rules, index)
+                        )}
                       </div>
                     </section>
                   ))}

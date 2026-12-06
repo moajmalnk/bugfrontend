@@ -9,6 +9,9 @@ import type { CodoCommonRule, CodoRulePhase } from '@/services/codoRulesService'
 
 export type CodoAgentExportId =
   | 'cursor'
+  | 'claude'
+  | 'copilot'
+  | 'windsurf'
   | 'antigravity'
   | 'android-studio'
   | 'generic';
@@ -25,33 +28,103 @@ export type CodoAgentExportFormat = {
   installHint: string;
   usageSteps: string[];
   accent: string;
+  /** Shown on the IDE picker chip */
+  badge?: string;
 };
 
 export const CODO_AGENT_EXPORT_FORMATS: CodoAgentExportFormat[] = [
   {
     id: 'cursor',
-    name: 'Cursor rules',
+    name: 'Cursor Project Rules',
     shortName: 'Cursor',
     description:
-      'Project rule (.mdc) that Cursor Agent loads automatically on every chat.',
+      'Modern .mdc project rule with alwaysApply — Cursor Agent loads it on every chat and Composer run.',
     filename: 'bugricer-rules.mdc',
     fileExtension: '.mdc',
     mimeType: 'text/plain;charset=utf-8',
     targetPath: '.cursor/rules/bugricer-rules.mdc',
-    installHint: 'Text rule file — save under .cursor/rules/ in your repo. Editor setup lives in the IDE setup kit below.',
+    installHint:
+      'Cursor 0.45+ Project Rules — commit under .cursor/rules/ so the whole team inherits them.',
     usageSteps: [
-      'Click **Download .mdc** (or **Copy**) to export your selected BugRicer Rules.',
-      'In your project repository, create the folder `.cursor/rules/` if it does not exist.',
-      'Save the file as `bugricer-rules.mdc` inside `.cursor/rules/`.',
-      'Open the project in **Cursor** — rules with `alwaysApply: true` load automatically for Agent.',
-      'Optional: open **Cursor Settings → Rules** to confirm the rule appears and is enabled.',
-      'Commit `.cursor/rules/bugricer-rules.mdc`, then follow the **IDE setup kit** below so errors and git changes show on startup.',
+      'Click **Download .mdc** (or **Copy**) for your selected BugRicer Rules.',
+      'Create `.cursor/rules/` at the repo root if it is missing.',
+      'Save as `bugricer-rules.mdc` inside `.cursor/rules/`.',
+      'Open the project in **Cursor** — `alwaysApply: true` attaches the rule to Agent and Composer automatically.',
+      'Optional: **Cursor Settings → Rules** to confirm the rule is listed and enabled.',
+      'Commit `.cursor/rules/`, then finish the **IDE setup kit** below for Problems + Source Control on reload.',
     ],
-    accent: 'from-violet-500 to-fuchsia-600',
+    accent: 'from-slate-700 to-slate-900',
+    badge: 'Recommended',
+  },
+  {
+    id: 'claude',
+    name: 'Claude Code',
+    shortName: 'Claude',
+    description:
+      'CLAUDE.md project memory for Claude Code CLI and desktop — auto-loaded in every session.',
+    filename: 'CLAUDE.md',
+    fileExtension: '.md',
+    mimeType: 'text/plain;charset=utf-8',
+    targetPath: 'CLAUDE.md (repository root)',
+    installHint:
+      'Anthropic Claude Code reads CLAUDE.md from the repo root on session start.',
+    usageSteps: [
+      'Click **Download .md** (or **Copy**).',
+      'Save as `CLAUDE.md` at the **git repository root** (same level as package.json / .git).',
+      'Run `claude` (Claude Code CLI) or open the Claude Code desktop app in this folder.',
+      'Start a new session so project memory reloads — existing chats may keep the old context.',
+      'Optional: keep a shorter `AGENTS.md` too if other tools need it (use the AGENTS.md export).',
+      'Commit `CLAUDE.md` so every engineer shares the same BugRicer Rules.',
+    ],
+    accent: 'from-amber-600 to-orange-700',
+  },
+  {
+    id: 'copilot',
+    name: 'GitHub Copilot',
+    shortName: 'Copilot',
+    description:
+      'Repository custom instructions for Copilot Chat / Edits in VS Code, JetBrains, and github.com.',
+    filename: 'copilot-instructions.md',
+    fileExtension: '.md',
+    mimeType: 'text/plain;charset=utf-8',
+    targetPath: '.github/copilot-instructions.md',
+    installHint:
+      'GitHub Copilot custom instructions — place under .github/ and commit to the default branch.',
+    usageSteps: [
+      'Click **Download .md** (or **Copy**).',
+      'Create `.github/` at the repo root if needed.',
+      'Save as `.github/copilot-instructions.md`.',
+      'Commit and push to the branch Copilot uses (usually the default branch).',
+      'In **VS Code / Cursor**: Copilot Chat picks up repo instructions after reload.',
+      'On **github.com**, open Copilot Chat in the repository to verify context includes the file.',
+    ],
+    accent: 'from-neutral-700 to-neutral-900',
+  },
+  {
+    id: 'windsurf',
+    name: 'Windsurf Cascade',
+    shortName: 'Windsurf',
+    description:
+      'Cascade workspace rules for Windsurf — persistent coding standards for Cascade agent.',
+    filename: '.windsurfrules',
+    fileExtension: '.windsurfrules',
+    mimeType: 'text/plain;charset=utf-8',
+    targetPath: '.windsurfrules (repository root)',
+    installHint:
+      'Windsurf reads `.windsurfrules` from the project root for Cascade.',
+    usageSteps: [
+      'Click **Download** (or **Copy**).',
+      'Save as `.windsurfrules` at the **repository root** (leading dot — hidden file).',
+      'Open the folder in **Windsurf** and start a new Cascade conversation.',
+      'Confirm Cascade responses reference BugRicer / CODO constraints.',
+      'Commit `.windsurfrules` for the team.',
+      'Pair with the **IDE setup kit** below if you also use VS Code–compatible Problems panel setup.',
+    ],
+    accent: 'from-teal-600 to-cyan-700',
   },
   {
     id: 'antigravity',
-    name: 'Antigravity rules',
+    name: 'Antigravity',
     shortName: 'Antigravity',
     description:
       'Agent instruction pack for Antigravity / agent workspaces.',
@@ -59,56 +132,61 @@ export const CODO_AGENT_EXPORT_FORMATS: CodoAgentExportFormat[] = [
     fileExtension: '.md',
     mimeType: 'text/plain;charset=utf-8',
     targetPath: 'docs/ANTIGRAVITY_RULES.md',
-    installHint: 'Markdown text file — add to your Antigravity agent workspace. Editor setup lives in the IDE setup kit below.',
+    installHint:
+      'Markdown instruction pack — attach as persistent workspace rules in Antigravity.',
     usageSteps: [
-      'Click **Download .md** (or **Copy**) to export your selected BugRicer Rules.',
+      'Click **Download .md** (or **Copy**).',
       'Open your **Antigravity** agent workspace or project folder.',
-      'Save the file as `ANTIGRAVITY_RULES.md` in your agent rules folder or `docs/` directory.',
-      'In Antigravity, point the agent to this file as persistent project instructions (workspace rules).',
-      'Start a new agent session so the updated rules are loaded into context.',
-      'Commit the rules file, then follow the **IDE setup kit** below (same `.vscode/` files work in Antigravity).',
+      'Save as `ANTIGRAVITY_RULES.md` in `docs/` or your agent rules folder.',
+      'Point the agent at this file as persistent project instructions.',
+      'Start a new agent session so rules reload into context.',
+      'Commit the file, then follow the **IDE setup kit** (same `.vscode/` files work in Antigravity).',
     ],
-    accent: 'from-sky-500 to-indigo-600',
+    accent: 'from-sky-600 to-indigo-700',
   },
   {
     id: 'android-studio',
     name: 'Android Studio / Gemini',
     shortName: 'Android Studio',
-    description: 'AI guidelines for Android Studio Gemini / JetBrains AI Assistant.',
+    description:
+      'AI guidelines for Android Studio Gemini and JetBrains AI Assistant.',
     filename: 'AI_GUIDELINES.md',
     fileExtension: '.md',
     mimeType: 'text/plain;charset=utf-8',
     targetPath: 'AI_GUIDELINES.md (project root)',
-    installHint: 'Markdown text file — attach to Studio Gemini or JetBrains AI context.',
+    installHint:
+      'Attach to Studio Gemini or JetBrains AI project guidelines.',
     usageSteps: [
-      'Click **Download .md** (or **Copy**) to export your selected BugRicer Rules.',
+      'Click **Download .md** (or **Copy**).',
       'Place `AI_GUIDELINES.md` at the **root of your Android / Kotlin project**.',
-      'In **Android Studio**: open **Settings → Tools → Gemini** (or JetBrains AI) and add this file to project AI context / guidelines.',
-      'For **JetBrains AI Assistant**: use **Settings → Tools → AI Assistant → Project Guidelines** and reference the file.',
-      'Restart or reopen the IDE chat panel so Gemini picks up the new guidelines.',
-      'Commit the file so mobile developers share the same BugRicer Rules.',
+      'In **Android Studio**: **Settings → Tools → Gemini** and add this file to project AI context.',
+      'For **JetBrains AI Assistant**: **Settings → Tools → AI Assistant → Project Guidelines**.',
+      'Reopen the IDE chat panel so Gemini reloads guidelines.',
+      'Commit so mobile developers share the same BugRicer Rules.',
     ],
-    accent: 'from-emerald-500 to-teal-600',
+    accent: 'from-emerald-600 to-teal-700',
   },
   {
     id: 'generic',
-    name: 'Generic agentic AI',
+    name: 'AGENTS.md (universal)',
     shortName: 'AGENTS.md',
-    description: 'Universal AGENTS.md for Claude Code, Codex, Windsurf, Copilot, and others.',
+    description:
+      'Cross-tool AGENTS.md for Codex, Continue, Aider, Cursor, and any agent that reads repo instructions.',
     filename: 'AGENTS.md',
     fileExtension: '.md',
     mimeType: 'text/plain;charset=utf-8',
     targetPath: 'AGENTS.md (repository root)',
-    installHint: 'Markdown text file — works with Claude Code, Codex, Windsurf, Copilot.',
+    installHint:
+      'De-facto standard — many coding agents auto-read AGENTS.md on startup.',
     usageSteps: [
-      'Click **Download .md** (or **Copy**) to export your selected BugRicer Rules.',
-      'Save the file as `AGENTS.md` at the **root of your git repository**.',
-      'Most coding agents (Claude Code, Codex, Windsurf, Copilot) auto-read `AGENTS.md` on startup.',
-      'For **Claude Code**, you may also copy or symlink the same content to `CLAUDE.md`.',
-      'For **GitHub Copilot**, ensure the file is committed so workspace context includes it.',
-      'Update and re-export whenever BugRicer Rules change in BugRicer.',
+      'Click **Download .md** (or **Copy**).',
+      'Save as `AGENTS.md` at the **git repository root**.',
+      'Codex, Continue, Aider, Windsurf, and others typically load it automatically.',
+      'For **Claude Code**, prefer the dedicated `CLAUDE.md` export if you use Claude heavily.',
+      'For **GitHub Copilot**, also consider `.github/copilot-instructions.md`.',
+      'Re-export when BugRicer Rules change.',
     ],
-    accent: 'from-cyan-500 to-blue-600',
+    accent: 'from-cyan-600 to-blue-700',
   },
 ];
 
@@ -161,7 +239,9 @@ function sortRules(rules: CodoCommonRule[]): CodoCommonRule[] {
   });
 }
 
-function groupByPhase(rules: CodoCommonRule[]): Array<{ phase: CodoRulePhase; rules: CodoCommonRule[] }> {
+function groupByPhase(
+  rules: CodoCommonRule[]
+): Array<{ phase: CodoRulePhase; rules: CodoCommonRule[] }> {
   const sorted = sortRules(rules);
   return PHASE_ORDER.map((phase) => ({
     phase,
@@ -227,9 +307,9 @@ export function buildCodoAgentExportContent(
   formatId: CodoAgentExportId,
   rules: CodoCommonRule[]
 ): string {
-  const sections = `${buildCodoStandardMarkdown()}\n${buildMarkdownSections(rules)}`;
   const count = rules.length;
   const headerMeta = `Generated from BugRicer Rules · ${count} rule${count === 1 ? '' : 's'} · ${stamp()}`;
+  const sections = `${buildCodoStandardMarkdown()}\n${buildMarkdownSections(rules)}`;
 
   switch (formatId) {
     case 'cursor':
@@ -245,6 +325,36 @@ ${headerMeta}
 Follow these rules when writing, reviewing, or testing code in this repository. Prefer these BugRicer Rules over generic defaults. When a rule includes Bad/Good examples, match the Good pattern.
 
 ${sections}`;
+
+    case 'claude':
+      return `# CLAUDE.md — BugRicer Rules
+
+${headerMeta}
+
+This file is project memory for **Claude Code**. Treat BugRicer Rules as mandatory policy for every edit, review, and test plan. Match Good examples; avoid Bad patterns.
+
+${sections}
+`;
+
+    case 'copilot':
+      return `# GitHub Copilot instructions — BugRicer Rules
+
+${headerMeta}
+
+These are repository custom instructions for GitHub Copilot Chat and Copilot Edits. Prefer BugRicer Rules and repository conventions over generic coding advice.
+
+${sections}
+`;
+
+    case 'windsurf':
+      return `# Windsurf Cascade rules — BugRicer Rules
+
+${headerMeta}
+
+Cascade must follow these BugRicer Rules for every plan, edit, and review in this workspace.
+
+${sections}
+`;
 
     case 'antigravity':
       return `# Antigravity Agent Rules — BugRicer Rules
@@ -276,7 +386,7 @@ ${sections}
 
 ${headerMeta}
 
-These instructions apply to any agentic coding system (Claude Code, Codex, Cursor, Windsurf, Copilot, Gemini, etc.). Prefer repository conventions and these BugRicer Rules over generic defaults.
+These instructions apply to any agentic coding system (Claude Code, Codex, Cursor, Windsurf, Copilot, Gemini, Continue, etc.). Prefer repository conventions and these BugRicer Rules over generic defaults.
 
 ${sections}
 `;

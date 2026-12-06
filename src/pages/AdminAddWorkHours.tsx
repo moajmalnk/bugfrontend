@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, Clock, File, Loader2, RefreshCw, Save, Timer, User } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Clock, File, Info, Loader2, RefreshCw, Save, Timer, User } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -10,13 +10,16 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { HourPicker } from '@/components/ui/HourPicker';
 import { toast } from '@/components/ui/use-toast';
+import {
+  ADMIN_HOURS_FORM_NOTICE,
+  ADMIN_HOURS_REMINDER_BODY,
+} from '@/lib/adminHoursReminder';
 import { ENV } from '@/lib/env';
 import { adminUpsertWorkSubmission } from '@/services/todoService';
 import { userService } from '@/services/userService';
 import { getAttendanceStatus, type AttendanceStatus } from '@/services/leaveService';
 import { buildAdminAddHoursPath, resolveAdminAddHoursReturn } from '@/pages/adminOvertimeShared';
 import { format, parseISO } from 'date-fns';
-import { AlertCircle } from 'lucide-react';
 
 type UserInfo = { username?: string; role?: string };
 
@@ -43,7 +46,7 @@ export default function AdminAddWorkHours() {
   const [loadingUser, setLoadingUser] = useState(true);
   const [submissionDate, setSubmissionDate] = useState('');
   const [hoursToday, setHoursToday] = useState(8);
-  const [workNote, setWorkNote] = useState('Admin entry — developer forgot checkout');
+  const [workNote, setWorkNote] = useState('Missed checkout — hours added by admin');
   const [adminNote, setAdminNote] = useState('');
   const [saving, setSaving] = useState(false);
   const [dateBlocked, setDateBlocked] = useState(false);
@@ -54,7 +57,7 @@ export default function AdminAddWorkHours() {
   useEffect(() => {
     setSubmissionDate(defaultDate || new Date().toISOString().slice(0, 10));
     setHoursToday(8);
-    setWorkNote('Admin entry — developer forgot checkout');
+    setWorkNote('Missed checkout — hours added by admin');
     setAdminNote('');
   }, [defaultDate, userId]);
 
@@ -261,10 +264,26 @@ export default function AdminAddWorkHours() {
                   Work Hours Form
                 </CardTitle>
                 <CardDescription className="text-gray-600 dark:text-gray-400 text-base mt-2">
-                  Add one-time hours for users who forgot checkout, with a required admin reason
+                  Add one-time hours when someone missed checkout. A required admin reason is logged for audit.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6 p-6 sm:p-8 pt-4">
+            <div className="flex items-start gap-3 rounded-2xl border border-sky-200/80 bg-sky-50/90 px-3.5 py-3 dark:border-sky-800/60 dark:bg-sky-950/35">
+              <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-700 dark:text-sky-300">
+                <Info className="h-4 w-4" aria-hidden />
+              </div>
+              <div className="min-w-0 space-y-1.5">
+                <p className="text-sm font-semibold text-sky-950 dark:text-sky-100">
+                  Hours only — project details stay empty
+                </p>
+                <p className="text-xs leading-relaxed text-sky-900/90 dark:text-sky-200/90">
+                  {ADMIN_HOURS_FORM_NOTICE}
+                </p>
+                <p className="text-xs leading-relaxed text-sky-900/80 dark:text-sky-200/80">
+                  {ADMIN_HOURS_REMINDER_BODY}
+                </p>
+              </div>
+            </div>
             <div className="space-y-2">
               <Label htmlFor="admin-hours-date" className="text-sm font-semibold">
                 Date
@@ -340,7 +359,7 @@ export default function AdminAddWorkHours() {
                 id="admin-reason"
                 value={adminNote}
                 onChange={(e) => setAdminNote(e.target.value)}
-                placeholder="e.g. Forgot checkout on Monday and Tuesday"
+                placeholder="e.g. Missed checkout on Monday — please check out next time"
                 rows={4}
                 className="rounded-xl border-gray-200/70 dark:border-gray-700/70 bg-white/70 dark:bg-gray-800/70 resize-none"
               />

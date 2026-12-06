@@ -10,6 +10,7 @@ import {
   ChevronRight,
   CircleDashed,
   Copy,
+  FolderKanban,
   IndianRupee,
   Landmark,
   Loader2,
@@ -62,6 +63,18 @@ import { toast } from '@/components/ui/use-toast';
 import { useAuth } from '@/context/AuthContext';
 import { extractApiErrorMessage } from '@/lib/apiError';
 import { isSuperAdminUser } from '@/lib/roleBadge';
+import {
+  ADMIN_HOURS_REMINDER_BODY,
+  ADMIN_HOURS_REMINDER_TITLE,
+  ADMIN_HOURS_SHORT_LABEL,
+} from '@/lib/adminHoursReminder';
+import {
+  allocationTotal,
+  formatHoursShort,
+  HOURS_TALLY_TOLERANCE,
+  parseTimeAllocationFromRow,
+  type TimeAllocation,
+} from '@/lib/checkoutTimeAllocation';
 import { cn } from '@/lib/utils';
 import { notifyAdminNavCountsChanged } from '@/services/adminNavCountsService';
 import {
@@ -262,6 +275,12 @@ function weekDotTone(week: PayVerifyWeek): string {
   return 'bg-gray-400 dark:bg-gray-500';
 }
 
+type AttendanceDayProject = {
+  id?: string;
+  name?: string;
+  hours?: number | string;
+};
+
 type AttendanceDayRow = {
   date?: string;
   hours?: number | string;
@@ -272,6 +291,12 @@ type AttendanceDayRow = {
   work_mode?: string | null;
   leave_type_code?: string | null;
   leave_type_name?: string | null;
+  /** Projects worked / planned that day (from daily work submission). */
+  projects?: AttendanceDayProject[];
+  /** Checkout Lunch / Breaks / Other split when saved. */
+  time_allocation?: Partial<TimeAllocation> | null;
+  /** Admin one-time hours after missed checkout (no project split). */
+  is_admin_hours?: boolean;
 };
 
 /** Casual, sick, personal, and official leave are paid. Unpaid leave credits none. */
@@ -285,6 +310,192 @@ function leaveIsPaid(day: AttendanceDayRow): boolean {
 function asAttendanceDays(raw: PayVerifyWeek['attendance_days']): AttendanceDayRow[] {
   if (!Array.isArray(raw)) return [];
   return raw as AttendanceDayRow[];
+}
+
+type MonthProjectHourRow = { id: string; name: string; hours: number };
+
+type MonthProjectHoursSummary = {
+  projects: MonthProjectHourRow[];
+  projectCount: number;
+  projectHours: number;
+  slotHours: number;
+  allocated: number;
+  lunch: number;
+  breaks: number;
+  glimpse: number;
+  other: number;
+  hasSplit: boolean;
+};
+
+/** Why: Month card needs total projects + hours split from week Day times (checkout data). */
+function summarizeMonthProjectHours(weeks: PayVerifyWeek[]): MonthProjectHoursSummary {
+  const map = new Map<string, MonthProjectHourRow>();
+  let lunch = 0;
+  let breaks = 0;
+  let glimpse = 0;
+  let other = 0;
+  let hasStoredAllocation = false;
+
+  for (const week of weeks) {
+    for (const day of asAttendanceDays(week.attendance_days)) {
+      if (day.time_allocation != null) {
+        hasStoredAllocation = true;
+        const alloc = parseTimeAllocationFromRow(day.time_allocation, String(day.date || ''));
+        lunch += Number(alloc.lunch_hours) || 0;
+        breaks += Number(alloc.break_hours) || 0;
+        glimpse += Number(alloc.growth_glimpse_hours) || 0;
+        other += Number(alloc.other_hours) || 0;
+      }
+      for (const p of day.projects || []) {
+        const id = String(p.id || p.name || '').trim();
+        if (!id) continue;
+        const name = String(p.name || id).trim() || id;
+        const hours = Number(p.hours || 0);
+        const prev = map.get(id);
+        if (prev) {
+          prev.hours = Math.round((prev.hours + hours) * 10) / 10;
+          if (name && name !== id) prev.name = name;
+        } else {
+          map.set(id, { id, name, hours: Math.round(hours * 10) / 10 });
+        }
+      }
+    }
+  }
+
+  const projects = [...map.values()].sort(
+    (a, b) => b.hours - a.hours || a.name.localeCompare(b.name)
+  );
+  const projectHours = Math.round(projects.reduce((sum, p) => sum + p.hours, 0) * 10) / 10;
+  const slotHours = Math.round((lunch + breaks + glimpse + other) * 10) / 10;
+  const allocated = Math.round((projectHours + slotHours) * 10) / 10;
+  const hasSplit =
+    hasStoredAllocation || projects.some((p) => p.hours > 0) || projects.length > 0;
+
+  return {
+    projects,
+    projectCount: projects.length,
+    projectHours,
+    slotHours,
+    allocated,
+    lunch: Math.round(lunch * 10) / 10,
+    breaks: Math.round(breaks * 10) / 10,
+    glimpse: Math.round(glimpse * 10) / 10,
+    other: Math.round(other * 10) / 10,
+    hasSplit,
+  };
+}
+
+function MonthProjectsHoursBlock({
+  summary,
+  monthHours,
+}: {
+  summary: MonthProjectHoursSummary;
+  monthHours: number;
+}) {
+  if (!summary.hasSplit && summary.projectCount === 0) return null;
+  const target = Math.max(0, Number(monthHours) || 0);
+  const remaining = Math.round((target - summary.allocated) * 10) / 10;
+  const matched =
+    summary.allocated > 0 &&
+    target > 0 &&
+    Math.abs(target - summary.allocated) <= HOURS_TALLY_TOLERANCE;
+  const fillPct =
+    target > 0
+      ? Math.max(0, Math.min(100, Math.round((summary.allocated / target) * 100)))
+      : 0;
+  const slotRows = (
+    [
+      { key: 'lunch', label: 'Lunch', hours: summary.lunch },
+      { key: 'breaks', label: 'Breaks', hours: summary.breaks },
+      { key: 'glimpse', label: 'Growth Glimpse', hours: summary.glimpse },
+      { key: 'other', label: 'Other', hours: summary.other },
+    ] as const
+  ).filter((s) => s.hours > 0);
+
+  return (
+    <div className="min-w-0 overflow-hidden rounded-2xl border border-sky-200/70 bg-sky-50/40 dark:border-sky-900/50 dark:bg-sky-950/20">
+      <div className="flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-700 dark:text-sky-300">
+            <FolderKanban className="h-4 w-4" aria-hidden />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground">
+              {summary.projectCount} project{summary.projectCount === 1 ? '' : 's'}
+            </p>
+            <p className="truncate text-[11px] text-muted-foreground">
+              {formatHoursShort(summary.projectHours)}h on projects
+              {summary.slotHours > 0
+                ? ` · ${formatHoursShort(summary.slotHours)}h Lunch/Breaks/Other`
+                : ''}
+            </p>
+          </div>
+        </div>
+        {summary.allocated > 0 && target > 0 ? (
+          <span
+            className={cn(
+              'w-fit max-w-full shrink-0 rounded-xl px-2.5 py-1 text-[11px] font-semibold tabular-nums text-white',
+              matched ? 'bg-emerald-600' : 'bg-amber-500'
+            )}
+          >
+            {formatHoursShort(summary.allocated)}/{formatHoursShort(target)}h
+            {!matched
+              ? remaining > 0
+                ? ` · ${formatHoursShort(remaining)} left`
+                : ` · ${formatHoursShort(Math.abs(remaining))} over`
+              : ''}
+          </span>
+        ) : null}
+      </div>
+      {summary.allocated > 0 && target > 0 ? (
+        <div className="px-3 pb-2">
+          <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+            <div
+              className={cn(
+                'h-full rounded-full',
+                matched ? 'bg-emerald-500' : remaining > 0 ? 'bg-amber-500' : 'bg-rose-500'
+              )}
+              style={{ width: `${fillPct}%` }}
+            />
+          </div>
+        </div>
+      ) : null}
+      {(summary.projects.length > 0 || slotRows.length > 0) && (
+        <div className="flex flex-col gap-px border-t border-sky-200/60 dark:border-sky-900/40">
+          {summary.projects.map((p) => (
+            <div
+              key={p.id}
+              className="flex items-center justify-between gap-3 bg-card/80 px-3 py-2"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-sky-500" aria-hidden />
+                <span className="min-w-0 truncate text-xs font-medium text-foreground" title={p.name}>
+                  {p.name}
+                </span>
+              </div>
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                {p.hours > 0 ? `${formatHoursShort(p.hours)}h` : '—'}
+              </span>
+            </div>
+          ))}
+          {slotRows.map((s) => (
+            <div
+              key={s.key}
+              className="flex items-center justify-between gap-3 bg-card/80 px-3 py-2"
+            >
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-violet-400" aria-hidden />
+                <span className="min-w-0 truncate text-xs text-muted-foreground">{s.label}</span>
+              </div>
+              <span className="shrink-0 text-xs font-semibold tabular-nums text-foreground">
+                {formatHoursShort(s.hours)}h
+              </span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
 }
 
 function shortDayLabel(iso: string): string {
@@ -398,49 +609,218 @@ function VerifyTimeSummary({
         </div>
       ) : null}
       {dayRows.length > 0 ? (
-        <div className="mt-2 flex flex-col gap-1.5">
+        <div className="mt-3 flex flex-col gap-2">
           <p className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
             Day times
           </p>
-          <div className="flex flex-col gap-1">
+          <div className="flex flex-col gap-2">
             {dayRows.map((d) => {
               const date = String(d.date || '');
               const status = String(d.day_status || 'off');
               const inAt = d.check_in ? String(d.check_in).slice(0, 5) : null;
               const outAt = d.check_out ? String(d.check_out).slice(0, 5) : null;
+              const projects = Array.isArray(d.projects)
+                ? d.projects.filter((p) => String(p?.name || p?.id || '').trim())
+                : [];
+              const dayTotal =
+                status === 'leave'
+                  ? Number(d.hours || 0)
+                  : Number(d.hours || 0) + Number(d.overtime_hours || 0);
+              const hasStoredAllocation = d.time_allocation != null;
+              const allocation = hasStoredAllocation
+                ? parseTimeAllocationFromRow(d.time_allocation, date)
+                : null;
+              const projectHours = projects.map((p) => Number(p.hours || 0));
+              const allocated = allocation
+                ? allocationTotal(allocation, projectHours)
+                : Math.round(projectHours.reduce((sum, h) => sum + h, 0) * 10) / 10;
+              const hasHourSplit =
+                hasStoredAllocation || projects.some((p) => Number(p.hours || 0) > 0);
+              const remaining = Math.round((dayTotal - allocated) * 10) / 10;
+              const matched =
+                hasHourSplit &&
+                dayTotal > 0 &&
+                Math.abs(dayTotal - allocated) <= HOURS_TALLY_TOLERANCE;
+              const fillPct =
+                dayTotal > 0
+                  ? Math.max(0, Math.min(100, Math.round((allocated / dayTotal) * 100)))
+                  : 0;
+              const slotRows = allocation
+                ? (
+                    [
+                      { key: 'lunch', label: 'Lunch', hours: allocation.lunch_hours, kind: 'slot' as const },
+                      { key: 'breaks', label: 'Breaks', hours: allocation.break_hours, kind: 'slot' as const },
+                      {
+                        key: 'glimpse',
+                        label: 'Growth Glimpse',
+                        hours: allocation.growth_glimpse_hours,
+                        kind: 'slot' as const,
+                      },
+                      { key: 'other', label: 'Other', hours: allocation.other_hours, kind: 'slot' as const },
+                    ] as const
+                  ).filter((s) => Number(s.hours) > 0)
+                : [];
+              const isAdminHours = Boolean(d.is_admin_hours);
+              const projectRows = projects.map((p, idx) => ({
+                key: `${p.id || p.name || 'p'}-${idx}`,
+                label: String(p.name || p.id || 'Project').trim(),
+                hours: Number(p.hours || 0),
+                kind: 'project' as const,
+              }));
+              const splitRows = [...projectRows, ...slotRows];
+              const showSplit =
+                status !== 'leave' &&
+                !isAdminHours &&
+                (hasHourSplit || splitRows.length > 0);
+
               return (
                 <div
                   key={date || `${status}-${d.hours}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-background/80 px-2.5 py-1.5 text-[11px]"
+                  className={cn(
+                    'overflow-hidden rounded-2xl border bg-card shadow-sm',
+                    isAdminHours
+                      ? 'border-indigo-300/80 dark:border-indigo-800/70'
+                      : 'border-border/70'
+                  )}
                 >
-                  <span className="min-w-0 font-medium text-foreground">
-                    {date ? shortDayLabel(date) : '—'}
-                    {status === 'leave' ? (
-                      <span
-                        className={cn(
-                          'ml-1.5',
-                          leaveIsPaid(d)
-                            ? 'text-emerald-700 dark:text-emerald-300'
-                            : 'text-rose-700 dark:text-rose-300'
-                        )}
-                      >
-                        {leaveIsPaid(d) ? 'Paid leave' : 'Unpaid leave'}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-foreground">
+                        {date ? shortDayLabel(date) : '—'}
+                        {status === 'leave' ? (
+                          <span
+                            className={cn(
+                              'ms-2 text-xs font-medium',
+                              leaveIsPaid(d)
+                                ? 'text-emerald-700 dark:text-emerald-300'
+                                : 'text-rose-700 dark:text-rose-300'
+                            )}
+                          >
+                            {leaveIsPaid(d) ? 'Paid leave' : 'Unpaid leave'}
+                          </span>
+                        ) : null}
+                        {isAdminHours ? (
+                          <span className="ms-2 inline-flex rounded-xl border border-indigo-200 bg-indigo-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200">
+                            Addon hours
+                          </span>
+                        ) : null}
+                      </p>
+                      {status !== 'leave' && (inAt || outAt) ? (
+                        <p className="mt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                          {inAt && outAt ? `${inAt} – ${outAt}` : inAt ? `In ${inAt}` : null}
+                          {Number(d.overtime_hours) > 0
+                            ? ` · ${formatHours(d.overtime_hours)} OT`
+                            : ''}
+                        </p>
+                      ) : isAdminHours ? (
+                        <p className="mt-0.5 text-[11px] text-indigo-800/90 dark:text-indigo-200/90">
+                          {ADMIN_HOURS_SHORT_LABEL}
+                        </p>
+                      ) : null}
+                    </div>
+                    <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+                      {hasHourSplit && status !== 'leave' && !isAdminHours ? (
+                        <span
+                          className={cn(
+                            'rounded-xl px-2 py-1 text-[11px] font-semibold tabular-nums',
+                            matched
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-amber-500 text-white'
+                          )}
+                          title={
+                            matched
+                              ? 'Hours fully allocated'
+                              : remaining > 0
+                                ? `${formatHoursShort(remaining)}h still to allocate`
+                                : `${formatHoursShort(Math.abs(remaining))}h over allocated`
+                          }
+                        >
+                          {formatHoursShort(allocated)}/{formatHoursShort(dayTotal)}h
+                          {!matched
+                            ? remaining > 0
+                              ? ` · ${formatHoursShort(remaining)} left`
+                              : ` · ${formatHoursShort(Math.abs(remaining))} over`
+                            : ''}
+                        </span>
+                      ) : null}
+                      <span className="rounded-xl bg-foreground px-2.5 py-1 text-[11px] font-semibold tabular-nums text-background">
+                        {status === 'leave' ? formatHours(d.hours) : formatHours(dayTotal)}
                       </span>
-                    ) : null}
-                  </span>
-                  <span className="tabular-nums text-muted-foreground">
-                    {status === 'leave' ? (
-                      formatHours(d.hours)
-                    ) : (
-                      <>
-                        {inAt && outAt ? `${inAt}–${outAt} · ` : null}
-                        {formatHours(Number(d.hours || 0) + Number(d.overtime_hours || 0))}
-                        {Number(d.overtime_hours) > 0
-                          ? ` · incl. ${formatHours(d.overtime_hours)} OT`
-                          : ''}
-                      </>
-                    )}
-                  </span>
+                    </div>
+                  </div>
+
+                  {hasHourSplit && status !== 'leave' && !isAdminHours && dayTotal > 0 ? (
+                    <div className="px-3 pb-2">
+                      <div className="h-1.5 overflow-hidden rounded-full bg-muted">
+                        <div
+                          className={cn(
+                            'h-full rounded-full transition-[width]',
+                            matched ? 'bg-emerald-500' : remaining > 0 ? 'bg-amber-500' : 'bg-rose-500'
+                          )}
+                          style={{ width: `${Math.min(100, fillPct)}%` }}
+                        />
+                      </div>
+                    </div>
+                  ) : null}
+
+                  {isAdminHours && status !== 'leave' ? (
+                    <div className="border-t border-indigo-200/70 bg-indigo-50/80 px-3 py-2.5 dark:border-indigo-900/50 dark:bg-indigo-950/35">
+                      <p className="text-xs font-semibold text-indigo-950 dark:text-indigo-100">
+                        {ADMIN_HOURS_REMINDER_TITLE}
+                      </p>
+                      <p className="mt-1 text-[11px] leading-relaxed text-indigo-900/90 dark:text-indigo-200/90">
+                        {ADMIN_HOURS_REMINDER_BODY}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  {showSplit ? (
+                    <div className="flex flex-col gap-px border-t border-border/60 bg-muted/30">
+                      {splitRows.length > 0 ? (
+                        splitRows.map((row) => (
+                          <div
+                            key={`${date}-${row.key}`}
+                            className="flex items-center justify-between gap-3 bg-card/90 px-3 py-2"
+                          >
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span
+                                className={cn(
+                                  'h-1.5 w-1.5 shrink-0 rounded-full',
+                                  row.kind === 'project' ? 'bg-sky-500' : 'bg-violet-400'
+                                )}
+                                aria-hidden
+                              />
+                              <span
+                                className={cn(
+                                  'min-w-0 truncate text-xs',
+                                  row.kind === 'project'
+                                    ? 'font-medium text-foreground'
+                                    : 'text-muted-foreground'
+                                )}
+                                title={row.label}
+                              >
+                                {row.label}
+                              </span>
+                            </div>
+                            <span
+                              className={cn(
+                                'shrink-0 text-xs tabular-nums',
+                                row.hours > 0
+                                  ? 'font-semibold text-foreground'
+                                  : 'text-muted-foreground'
+                              )}
+                            >
+                              {row.hours > 0 ? `${formatHoursShort(row.hours)}h` : '—'}
+                            </span>
+                          </div>
+                        ))
+                      ) : (
+                        <p className="px-3 py-2 text-xs text-muted-foreground">
+                          No project split saved for this day
+                        </p>
+                      )}
+                    </div>
+                  ) : null}
                 </div>
               );
             })}
@@ -848,11 +1228,13 @@ export default function PayVerify() {
     const netAmt = Number(m.net_estimate) || 0;
     const pendingAmt = payStatus === 'paid' ? 0 : Math.max(0, netAmt);
     const paidAmt = payStatus === 'paid' ? Math.max(0, netAmt) : 0;
+    const projectSummary = summarizeMonthProjectHours(selfEntry.weeks);
 
     return {
       statusLabel,
       payStatus,
       hours: formatHours(m.total_hours),
+      hoursRaw: Number(m.total_hours) || 0,
       days: String(m.worked_days ?? 0),
       leave: `${m.leave_days ?? 0}d`,
       ot: formatHours(m.ot_hours),
@@ -864,6 +1246,9 @@ export default function PayVerify() {
       deduction: formatInr(deductionAmt),
       pending: formatInr(pendingAmt),
       paid: formatInr(paidAmt),
+      projects: String(projectSummary.projectCount),
+      projectHours: formatHours(projectSummary.projectHours),
+      projectSummary,
       weeksUserDone,
       weeksAdminDone,
       weeksTotal: selfEntry.weeks.length,
@@ -1207,87 +1592,102 @@ export default function PayVerify() {
       {/* Hero */}
       <div className="relative overflow-hidden rounded-2xl">
         <div className="pointer-events-none absolute inset-0 bg-gradient-to-r from-emerald-50/50 via-transparent to-teal-50/50 dark:from-emerald-950/20 dark:via-transparent dark:to-teal-950/20" />
-        <div className="relative rounded-2xl border border-gray-200/50 bg-white/80 p-5 backdrop-blur-sm dark:border-gray-700/50 dark:bg-gray-900/80 sm:p-8">
+        <div className="relative rounded-2xl border border-gray-200/50 bg-white/80 p-4 backdrop-blur-sm dark:border-gray-700/50 dark:bg-gray-900/80 sm:p-8">
           <div className="grid grid-cols-12 gap-4 lg:gap-6 lg:items-center">
             <div className="col-span-12 min-w-0 space-y-3 lg:col-span-7">
-              <div className="flex items-start gap-3">
-                <div className="shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 p-2.5 shadow-lg">
-                  <Wallet className="h-6 w-6 text-white" />
+              <div className="flex items-start gap-2.5 sm:gap-3">
+                <div className="shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 p-2 shadow-lg sm:p-2.5">
+                  <Wallet className="h-5 w-5 text-white sm:h-6 sm:w-6" />
                 </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-700/80 dark:text-emerald-300/80">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-emerald-700/80 dark:text-emerald-300/80 sm:text-[11px]">
                     CODO · Attendance
                   </p>
-                  <h1 className="mt-1 text-3xl font-bold tracking-tight text-transparent bg-gradient-to-r from-gray-900 via-gray-800 to-gray-700 bg-clip-text dark:from-white dark:via-gray-100 dark:to-gray-300 sm:text-4xl">
+                  <h1 className="mt-1 break-words text-2xl font-bold tracking-tight text-transparent bg-gradient-to-r from-gray-900 via-gray-800 to-gray-700 bg-clip-text dark:from-white dark:via-gray-100 dark:to-gray-300 sm:text-4xl">
                     Pay Verify
                   </h1>
-                  <div className="mt-2 h-1 w-20 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600" />
-                  <p className="mt-3 max-w-2xl text-sm font-medium text-muted-foreground sm:text-base">
-                    {isAdmin
-                      ? `Confirm weekly hours${data?.period_label ? ` · ${data.period_label}` : ''}.`
-                      : `Your hours for this month${data?.period_label ? ` · ${data.period_label}` : ''}.`}
+                  <div className="mt-2 h-1 w-16 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 sm:w-20" />
+                  <p className="mt-2 max-w-2xl break-words text-xs font-medium leading-relaxed text-muted-foreground sm:mt-3 sm:text-base">
+                    {isAdmin ? (
+                      <>
+                        Confirm weekly hours
+                        {data?.period_label ? (
+                          <>
+                            <span className="text-border"> · </span>
+                            <span className="whitespace-normal">{data.period_label}</span>
+                          </>
+                        ) : null}
+                        .
+                      </>
+                    ) : (
+                      <>
+                        Your hours for this month
+                        {data?.period_label ? (
+                          <>
+                            <span className="text-border"> · </span>
+                            <span className="whitespace-normal">{data.period_label}</span>
+                          </>
+                        ) : null}
+                        .
+                      </>
+                    )}
                   </p>
                 </div>
               </div>
             </div>
 
-            <div className="col-span-12 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end lg:col-span-5">
-              <div className="inline-flex flex-col gap-1">
-                <div className="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-3 py-2.5 shadow-sm dark:border-emerald-800 dark:from-emerald-950/30 dark:to-teal-950/30">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 rounded-xl"
-                    disabled={!canGoPrev || loading}
-                    onClick={() => {
-                      if (!canGoPrev) return;
-                      setMonth(shiftYearMonth(month, -1));
-                    }}
-                    aria-label="Previous month"
-                    title={
-                      canGoPrev
-                        ? 'Previous month'
-                        : monthBounds
-                          ? `Earliest: ${formatYearMonthLabel(monthBounds.min)} (joining)`
-                          : 'Previous month'
-                    }
-                  >
-                    <ChevronLeft className="h-4 w-4" />
-                  </Button>
-                  <div className="min-w-[7.5rem] text-center">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700/80 dark:text-emerald-300/80">
-                      Period
-                    </p>
-                    <p className="text-sm font-bold tabular-nums text-emerald-800 dark:text-emerald-200">
-                      {monthTitle(month)}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon"
-                    className="h-8 w-8 rounded-xl"
-                    disabled={!canGoNext || loading}
-                    onClick={() => {
-                      if (!canGoNext) return;
-                      setMonth(shiftYearMonth(month, 1));
-                    }}
-                    aria-label="Next month"
-                    title={
-                      canGoNext
-                        ? 'Next month'
-                        : monthBounds
-                          ? `Latest: ${formatYearMonthLabel(monthBounds.max)} (current month)`
-                          : 'Next month'
-                    }
-                  >
-                    <ChevronRight className="h-4 w-4" />
-                  </Button>
+            <div className="col-span-12 min-w-0 lg:col-span-5 lg:flex lg:justify-end">
+              <div className="flex w-full min-w-0 items-center justify-between gap-1 rounded-xl border border-emerald-200 bg-gradient-to-r from-emerald-50 to-teal-50 px-1.5 py-2 shadow-sm dark:border-emerald-800 dark:from-emerald-950/30 dark:to-teal-950/30 sm:w-auto sm:justify-center sm:gap-2 sm:px-3 sm:py-2.5">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
+                  disabled={!canGoPrev || loading}
+                  onClick={() => {
+                    if (!canGoPrev) return;
+                    setMonth(shiftYearMonth(month, -1));
+                  }}
+                  aria-label="Previous month"
+                  title={
+                    canGoPrev
+                      ? 'Previous month'
+                      : monthBounds
+                        ? `Earliest: ${formatYearMonthLabel(monthBounds.min)} (joining)`
+                        : 'Previous month'
+                  }
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </Button>
+                <div className="min-w-0 flex-1 px-1 text-center sm:min-w-[8.5rem] sm:flex-none sm:px-0">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700/80 dark:text-emerald-300/80">
+                    Period
+                  </p>
+                  <p className="truncate text-sm font-bold tabular-nums text-emerald-800 dark:text-emerald-200">
+                    {monthTitle(month)}
+                  </p>
                 </div>
-                {monthBounds ? (
-                  <p className="px-1 text-center text-[10px] text-muted-foreground sm:text-left"></p>
-                ) : null}
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  className="h-9 w-9 shrink-0 rounded-xl sm:h-8 sm:w-8"
+                  disabled={!canGoNext || loading}
+                  onClick={() => {
+                    if (!canGoNext) return;
+                    setMonth(shiftYearMonth(month, 1));
+                  }}
+                  aria-label="Next month"
+                  title={
+                    canGoNext
+                      ? 'Next month'
+                      : monthBounds
+                        ? `Latest: ${formatYearMonthLabel(monthBounds.max)} (current month)`
+                        : 'Next month'
+                  }
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </Button>
               </div>
             </div>
           </div>
@@ -1419,10 +1819,10 @@ export default function PayVerify() {
             {(
               [
                 { label: 'Hours', value: selfMonthSummary.hours, icon: Calendar, hint: 'Leave-credited hours', tone: 'slate' },
+                { label: 'Projects', value: selfMonthSummary.projects, icon: FolderKanban, hint: `${selfMonthSummary.projectHours} across projects`, tone: 'slate' },
                 { label: 'Days', value: selfMonthSummary.days, icon: Users, hint: 'Worked days', tone: 'slate' },
                 { label: 'Leave', value: selfMonthSummary.leave, icon: CircleDashed, hint: 'Leave days', tone: 'slate' },
                 { label: 'OT', value: selfMonthSummary.ot, icon: AlertTriangle, hint: 'Approved overtime', tone: 'amber' },
-                { label: 'Rate', value: selfMonthSummary.rate, icon: Banknote, hint: 'Hourly rate', tone: 'slate' },
                 { label: 'Gross', value: selfMonthSummary.gross, icon: Pencil, hint: 'Hours × rate', tone: 'slate' },
                 { label: 'Adjustments', value: selfMonthSummary.adjustments, icon: Pencil, hint: 'Net of all adjustments', tone: 'slate' },
                 { label: 'Net estimate', value: selfMonthSummary.net, icon: IndianRupee, hint: 'Gross + adjustments', tone: 'emerald' },
@@ -1452,15 +1852,18 @@ export default function PayVerify() {
               return (
                 <div
                   key={card.label}
-                  className={cn('col-span-6 rounded-xl border p-3 sm:col-span-4 lg:col-span-3', shellClass)}
+                  className={cn(
+                    'col-span-6 min-w-0 rounded-xl border p-2.5 sm:col-span-4 sm:p-3 lg:col-span-3',
+                    shellClass
+                  )}
                 >
-                  <div className="flex items-center gap-2">
-                    <div className={cn('rounded-lg bg-gradient-to-br p-1.5 text-white shadow-sm', toneClass)}>
+                  <div className="flex min-w-0 items-center gap-2">
+                    <div className={cn('shrink-0 rounded-lg bg-gradient-to-br p-1.5 text-white shadow-sm', toneClass)}>
                       <card.icon className="h-3.5 w-3.5" />
                     </div>
                     <p
                       className={cn(
-                        'text-[11px] font-medium',
+                        'min-w-0 truncate text-[11px] font-medium',
                         emphasize
                           ? 'text-emerald-800/80 dark:text-emerald-200/80'
                           : 'text-muted-foreground'
@@ -1471,7 +1874,7 @@ export default function PayVerify() {
                   </div>
                   <p
                     className={cn(
-                      'mt-2 text-xl font-bold tabular-nums sm:text-2xl',
+                      'mt-2 truncate text-lg font-bold tabular-nums sm:text-2xl',
                       emphasize
                         ? 'text-emerald-800 dark:text-emerald-200'
                         : card.tone === 'rose'
@@ -1483,11 +1886,20 @@ export default function PayVerify() {
                   >
                     {card.value}
                   </p>
-                  <p className="mt-1 text-[11px] text-muted-foreground">{card.hint}</p>
+                  <p className="mt-1 truncate text-[11px] text-muted-foreground">{card.hint}</p>
                 </div>
               );
             })}
           </div>
+          {selfMonthSummary.projectSummary.hasSplit ||
+          selfMonthSummary.projectSummary.projectCount > 0 ? (
+            <div className="mt-3">
+              <MonthProjectsHoursBlock
+                summary={selfMonthSummary.projectSummary}
+                monthHours={selfMonthSummary.hoursRaw}
+              />
+            </div>
+          ) : null}
         </div>
       ) : null}
 
@@ -1784,43 +2196,69 @@ export default function PayVerify() {
                 </div>
 
                 {/* Metrics */}
-                <div className="grid grid-cols-12 gap-2">
-                  {[
-                    {
-                      label: 'Hours',
-                      value: formatHours(m.total_hours),
-                      hint: Number(m.ot_hours) > 0 ? `includes ${formatHours(m.ot_hours)} approved OT` : null,
-                    },
-                    { label: 'Days', value: String(m.worked_days ?? 0), hint: null },
-                    { label: 'Leave', value: `${m.leave_days ?? 0}d`, hint: null },
-                    { label: 'OT', value: formatHours(m.ot_hours), hint: null },
-                    {
-                      label: 'Rate',
-                      value: rate > 0 ? `₹${rate}/h` : '—',
-                      hint: rateSince
-                        ? `since ${formatRateDate(rateSince)}`
-                        : prevRate != null
-                          ? `was ₹${prevRate}/h`
-                          : null,
-                    },
-                    { label: 'Net', value: formatInr(m.net_estimate), hint: null },
-                  ].map((cell) => (
-                    <div
-                      key={cell.label}
-                      className="col-span-4 rounded-xl border border-gray-100 bg-gray-50/90 px-2.5 py-2 dark:border-gray-800 dark:bg-gray-800/50 sm:col-span-2"
-                    >
-                      <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
-                        {cell.label}
-                      </p>
-                      <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-foreground">
-                        {cell.value}
-                      </p>
-                      {cell.hint ? (
-                        <p className="mt-0.5 truncate text-[10px] text-muted-foreground">{cell.hint}</p>
+                {(() => {
+                  const projectSummary = summarizeMonthProjectHours(entry.weeks);
+                  return (
+                    <>
+                      <div className="grid grid-cols-12 gap-2">
+                        {[
+                          {
+                            label: 'Hours',
+                            value: formatHours(m.total_hours),
+                            hint:
+                              Number(m.ot_hours) > 0
+                                ? `includes ${formatHours(m.ot_hours)} approved OT`
+                                : null,
+                          },
+                          {
+                            label: 'Projects',
+                            value: String(projectSummary.projectCount),
+                            hint:
+                              projectSummary.projectHours > 0
+                                ? `${formatHours(projectSummary.projectHours)} on projects`
+                                : null,
+                          },
+                          { label: 'Days', value: String(m.worked_days ?? 0), hint: null },
+                          { label: 'Leave', value: `${m.leave_days ?? 0}d`, hint: null },
+                          { label: 'OT', value: formatHours(m.ot_hours), hint: null },
+                          {
+                            label: 'Rate',
+                            value: rate > 0 ? `₹${rate}/h` : '—',
+                            hint: rateSince
+                              ? `since ${formatRateDate(rateSince)}`
+                              : prevRate != null
+                                ? `was ₹${prevRate}/h`
+                                : null,
+                          },
+                          { label: 'Net', value: formatInr(m.net_estimate), hint: null },
+                        ].map((cell) => (
+                          <div
+                            key={cell.label}
+                            className="col-span-6 rounded-xl border border-gray-100 bg-gray-50/90 px-2.5 py-2 dark:border-gray-800 dark:bg-gray-800/50 sm:col-span-4 md:col-span-3 lg:col-span-3 xl:col-span-2"
+                          >
+                            <p className="text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                              {cell.label}
+                            </p>
+                            <p className="mt-0.5 truncate text-sm font-semibold tabular-nums text-foreground">
+                              {cell.value}
+                            </p>
+                            {cell.hint ? (
+                              <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                                {cell.hint}
+                              </p>
+                            ) : null}
+                          </div>
+                        ))}
+                      </div>
+                      {projectSummary.hasSplit || projectSummary.projectCount > 0 ? (
+                        <MonthProjectsHoursBlock
+                          summary={projectSummary}
+                          monthHours={Number(m.total_hours) || 0}
+                        />
                       ) : null}
-                    </div>
-                  ))}
-                </div>
+                    </>
+                  );
+                })()}
 
                 {/* Week timeline */}
                 <div className="rounded-xl border border-gray-200/70 bg-gray-50/50 p-3 dark:border-gray-800 dark:bg-gray-800/30">

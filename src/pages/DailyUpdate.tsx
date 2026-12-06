@@ -9,7 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { toast } from '@/components/ui/use-toast';
-import { Calendar, ClipboardCopy, Clock, FileText, ListTodo, Share2, User, AlertTriangle, Bell, Timer } from 'lucide-react';
+import { Calendar, ClipboardCopy, Clock, FileText, ListTodo, Share2, Sun, User, AlertTriangle, Bell, Timer } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { DailyWorkFlowPanel } from '@/pages/DailyWorkUpdate';
 import { useUndoDelete } from '@/hooks/useUndoDelete';
@@ -36,6 +36,15 @@ import {
   getCalendarMonthPeriod,
   getCalendarMonthStart,
 } from '@/lib/workPeriodUtils';
+import {
+  ADMIN_HOURS_BADGE,
+  ADMIN_HOURS_REMINDER_BODY,
+  ADMIN_HOURS_REMINDER_TITLE,
+  ADMIN_HOURS_SHORT_LABEL,
+  formatAdminHoursReminderForText,
+  isAdminHoursNotes,
+} from '@/lib/adminHoursReminder';
+import { parseAdminHoursNote } from '@/pages/adminOvertimeShared';
 
 type ApiResponse<T> = { success?: boolean; message?: string; data?: T } | T;
 
@@ -249,6 +258,26 @@ export default function DailyUpdate() {
     return { days: breakdown.days, hours: breakdown.hours };
   }
 
+  /** Why: Full-history Sunday work for Saved Submissions header (not month-scoped). */
+  function computeSundayWorkTotals(list: any[]) {
+    const dates = new Set<string>();
+    let hours = 0;
+    for (const s of list) {
+      const d = String(s.submission_date || '').slice(0, 10);
+      if (!d || !isSundayDate(d)) continue;
+      const isLeave = String(s.day_status || '').toLowerCase() === 'leave';
+      if (isLeave) continue;
+      const dayHours = creditedHours(s);
+      if (dayHours <= 0 && !s.check_in_time) continue;
+      dates.add(d);
+      hours += dayHours;
+    }
+    return {
+      days: dates.size,
+      hours: Math.round(hours * 100) / 100,
+    };
+  }
+
   // Handle month tab clicks and update URL
   const handleMonthTabClick = (monthKey: string) => {
     setActiveMonth(monthKey);
@@ -366,7 +395,7 @@ export default function DailyUpdate() {
   }
 
   function isAdminHoursSubmission(s: any): boolean {
-    return String(s?.notes || '').includes('[ADMIN HOURS ENTRY');
+    return isAdminHoursNotes(s?.notes);
   }
 
   function formatSubmissionText(s: any) {
@@ -449,6 +478,32 @@ export default function DailyUpdate() {
         `\n📊 Total Working Days (${periodLabel}): ${days} ${days === 1 ? 'Day' : 'Days'}` +
         `\n🧮 Total Hours Completed : ${hours} hours`
       );
+    }
+
+    const isAdminEntryText = isAdminHoursSubmission(s);
+    const adminParsed = isAdminEntryText ? parseAdminHoursNote(s.notes) : null;
+
+    if (isAdminEntryText) {
+      const sinceAdmin = getCalendarMonthStart(s.submission_date);
+      const toAdmin = s.submission_date;
+      const adminTotals = computeTotalsInRange(submissions, sinceAdmin, toAdmin);
+      const periodLabelAdmin = formatWorkingDaysPeriodLabel(s.submission_date);
+      const workSummary = (s.completed_tasks || '').trim();
+      let adminBody =
+        `🧾 CODO Daily Work Update — User\n` +
+        `📅 Date: ${dateText}\n` +
+        formatAdminHoursReminderForText({
+          adminReason: adminParsed?.reason,
+          hours: Number(s.hours_today || 0),
+        });
+      if (workSummary && !workSummary.toLowerCase().includes('forgot checkout')) {
+        adminBody += `\n✅ Work summary: ${workSummary}`;
+      }
+      adminBody +=
+        `\n📊 Total Working Days (${periodLabelAdmin}): ${adminTotals.days} ${
+          adminTotals.days === 1 ? 'Day' : 'Days'
+        }` + `\n🧮 Total Hours Completed : ${adminTotals.hours} hours`;
+      return adminBody;
     }
 
     let body =
@@ -721,6 +776,15 @@ export default function DailyUpdate() {
     return Math.round(sum * 100) / 100;
   }, [visibleSubmissions]);
 
+  // Why: Sunday work across the whole Saved Submissions history (not the open month only).
+  const fullDurationSundayWork = useMemo(() => {
+    const source =
+      currentUser?.role === 'admin' && showRequestsOnly
+        ? allUserRequestSubmissions
+        : submissions;
+    return computeSundayWorkTotals(source);
+  }, [submissions, allUserRequestSubmissions, currentUser?.role, showRequestsOnly]);
+
   const requestCount = useMemo(
     () => filteredSubmissions.filter(hasApprovalRequest).length,
     [filteredSubmissions]
@@ -966,6 +1030,26 @@ export default function DailyUpdate() {
                     </span>
                   </div>
                 ) : null}
+                <div
+                  className="inline-flex h-12 w-full min-w-0 xl:w-auto items-center justify-center gap-2 rounded-xl border border-fuchsia-200/90 bg-fuchsia-50/95 px-3 shadow-sm dark:border-fuchsia-900/55 dark:bg-fuchsia-950/35"
+                  title="Sunday worked days and hours across your full Saved Submissions history"
+                >
+                  <Sun className="h-4 w-4 shrink-0 text-fuchsia-600 dark:text-fuchsia-300" aria-hidden />
+                  <div className="min-w-0 text-left">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-fuchsia-800/80 dark:text-fuchsia-200/80">
+                      Sunday work
+                    </p>
+                    <p className="truncate text-sm font-bold tabular-nums text-fuchsia-900 dark:text-fuchsia-100">
+                      {fullDurationSundayWork.days <= 0 &&
+                      fullDurationSundayWork.hours <= 0
+                        ? '0d · 0h'
+                        : formatDaysHoursChip(
+                            fullDurationSundayWork.days,
+                            fullDurationSundayWork.hours
+                          )}
+                    </p>
+                  </div>
+                </div>
                 <div
                   className="inline-flex h-12 w-full xl:w-44 items-center justify-center rounded-xl border border-orange-200/90 bg-orange-50/95 px-3 shadow-sm dark:border-orange-900/55 dark:bg-orange-950/35"
                   title="Overtime that counts in period totals: approved or adjusted. Pending and rejected extra-hour requests count as 0."
@@ -1267,7 +1351,7 @@ export default function DailyUpdate() {
                           ) : null}
                           {isAdminEntry ? (
                             <span className="inline-flex items-center rounded-xl border border-indigo-200 bg-indigo-100 px-2 py-0.5 text-[10px] font-medium text-indigo-900 dark:border-indigo-800 dark:bg-indigo-950/50 dark:text-indigo-200">
-                              Addon hours
+                              {ADMIN_HOURS_BADGE}
                             </span>
                           ) : null}
                         </div>
@@ -1280,7 +1364,7 @@ export default function DailyUpdate() {
                           {isLeave
                             ? leaveSubtitle
                             : isAdminEntry
-                                ? 'Addon hours (admin entry — forgot checkout)'
+                                ? ADMIN_HOURS_SHORT_LABEL
                                 : forgotCheckout
                                   ? `Checked in at ${checkInLabel} · Forgot to checkout`
                                   : checkInLabel
@@ -1352,13 +1436,23 @@ export default function DailyUpdate() {
                         ) : null}
                       </div>
                     </div>
+                    {isAdminEntry ? (
+                      <div className="mb-3 rounded-xl border border-indigo-200/80 bg-indigo-50/90 px-3 py-2.5 dark:border-indigo-800/60 dark:bg-indigo-950/40">
+                        <p className="text-xs font-semibold text-indigo-950 dark:text-indigo-100">
+                          {ADMIN_HOURS_REMINDER_TITLE}
+                        </p>
+                        <p className="mt-1 text-[11px] leading-relaxed text-indigo-900/90 dark:text-indigo-200/90">
+                          {ADMIN_HOURS_REMINDER_BODY}
+                        </p>
+                      </div>
+                    ) : null}
                     <div className={`max-h-48 min-w-0 overflow-y-auto overflow-x-hidden rounded-xl p-3 no-scrollbar ${
                       isOfficialLeave
                         ? 'bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200/60 dark:border-amber-800/40'
                         : isLeave
                           ? 'bg-teal-50/80 dark:bg-teal-950/30 border border-teal-200/60 dark:border-teal-800/40'
                           : isAdminEntry
-                            ? 'bg-red-50/80 dark:bg-red-950/30 border border-red-200/60 dark:border-red-800/40'
+                            ? 'bg-indigo-50/80 dark:bg-indigo-950/30 border border-indigo-200/60 dark:border-indigo-800/40'
                             : 'bg-gray-50 dark:bg-gray-800'
                     }`}>
                       <pre className="max-w-full min-w-0 text-xs whitespace-pre-wrap break-words [overflow-wrap:anywhere] text-gray-700 dark:text-gray-300 leading-relaxed">
