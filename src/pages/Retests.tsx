@@ -389,6 +389,27 @@ const Retests = () => {
     [directoryUsers]
   );
 
+  // Why: Stale Fixed-by / reporter ids from old sessions must not keep poisoning getAll.
+  useEffect(() => {
+    if (
+      fixedByFilter !== "all" &&
+      uniqueFixers.length > 0 &&
+      !uniqueFixers.some((f) => String(f.id) === String(fixedByFilter))
+    ) {
+      setFilter("fixedByFilter", "all");
+    }
+  }, [uniqueFixers, fixedByFilter, setFilter]);
+
+  useEffect(() => {
+    if (
+      reporterFilter !== "all" &&
+      uniqueReporters.length > 0 &&
+      !uniqueReporters.some((r) => String(r.id) === String(reporterFilter))
+    ) {
+      setFilter("reporterFilter", "all");
+    }
+  }, [uniqueReporters, reporterFilter, setFilter]);
+
   const hasActiveFilters =
     !!searchTerm ||
     priorityFilter !== "all" ||

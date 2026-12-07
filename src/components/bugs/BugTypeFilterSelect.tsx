@@ -10,6 +10,7 @@ import { bugTypeService } from "@/services/bugTypeService";
 import type { BugType, BugTypeRef } from "@/types";
 import { useQuery } from "@tanstack/react-query";
 import { Tags } from "lucide-react";
+import { useEffect } from "react";
 
 export function bugMatchesTypeFilter(
   bugTypes: BugTypeRef[] | undefined,
@@ -44,11 +45,18 @@ export function BugTypeFilterSelect({
   triggerClassName,
   accent = "sky",
 }: BugTypeFilterSelectProps) {
-  const { data: types = [], isLoading } = useQuery({
+  const { data: types = [], isLoading, isSuccess } = useQuery({
     queryKey: ["bug-types", "active"],
     queryFn: () => bugTypeService.list(),
     staleTime: 5 * 60 * 1000,
   });
+
+  // Why: Persisted filters can keep deleted/stale type ids that 500 list APIs.
+  useEffect(() => {
+    if (!isSuccess || !value || value === "all") return;
+    const exists = types.some((type) => String(type.id) === String(value));
+    if (!exists) onValueChange("all");
+  }, [isSuccess, types, value, onValueChange]);
 
   return (
     <div className={cn("flex items-center gap-2 min-w-0 w-full", className)}>

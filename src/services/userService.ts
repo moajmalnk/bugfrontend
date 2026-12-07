@@ -1,8 +1,8 @@
-import { ENV } from '@/lib/env';
 import { resolveAvatarUrl } from '@/lib/avatarUrl';
+import { ENV } from '@/lib/env';
 import type { ExperienceCertificatePayload } from '@/lib/pdf/experienceCertificatePdf';
-import { sortUsersActiveFirst } from '@/lib/utils/userSort';
 import { isWorkforceUser } from '@/lib/utils';
+import { sortUsersActiveFirst } from '@/lib/utils/userSort';
 import { OnboardingMode, StandardsMode, TesterType, User, UserRole } from '@/types';
 import axios from 'axios';
 
@@ -417,7 +417,7 @@ class UserService {
     };
 
     const response = await fetch(url, { ...options, headers });
-    
+
     if (!response.ok) {
       const error = await response.json().catch(() => ({ message: 'An error occurred' }));
       throw new Error(error.message || 'Request failed');
@@ -755,7 +755,7 @@ class UserService {
     if (!result.success) {
       throw new Error(result.message || "Failed to update user");
     }
-    
+
     // Backend now returns the updated user in result.data
     if (result.data) {
       const updatedUser = result.data;
@@ -801,7 +801,7 @@ class UserService {
         employment_status: updatedUser.employment_status ?? null,
       };
     }
-    
+
     throw new Error("Backend did not return updated user data");
   }
 
@@ -1012,7 +1012,7 @@ class UserService {
     });
 
     const data = await response.json();
-    
+
     if (!response.ok) {
       // Handle specific error cases with detailed messages
       if (response.status === 409) {
@@ -1020,7 +1020,7 @@ class UserService {
       }
       throw new Error(data.message || 'Failed to delete user');
     }
-    
+
     if (!data.success) {
       throw new Error(data.message || 'Failed to delete user');
     }
