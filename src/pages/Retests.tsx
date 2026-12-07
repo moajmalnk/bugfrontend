@@ -37,7 +37,7 @@ import {
   useUrlPagination,
 } from "@/hooks/useUrlPagination";
 import { resolveListTab } from "@/lib/listTabDefaults";
-import { cn } from "@/lib/utils";
+import { cn, isWorkforceUser } from "@/lib/utils";
 import { formatLocalDate } from "@/lib/utils/dateUtils";
 import { sortNamedUsersActiveFirst } from "@/lib/utils/userSort";
 import { bugService, Bug as BugType } from "@/services/bugService";
@@ -357,13 +357,14 @@ const Retests = () => {
     if (!exists) setFilter("projectFilter", "all");
   }, [visibleProjects, projectFilter, setFilter]);
 
+  // Why: Retests Fixed-by is who shipped the fix — developers/admins, not testers.
   const uniqueFixers = useMemo(
     () =>
       sortNamedUsersActiveFirst(
         directoryUsers
           .filter((u: { role?: string }) => {
             const role = String(u.role || "").toLowerCase();
-            return !role || role === "developer" || role === "admin" || role === "tester";
+            return role === "developer" || role === "admin";
           })
           .map((u: { id: string | number; username?: string; name?: string }) => ({
             id: String(u.id),
@@ -374,15 +375,27 @@ const Retests = () => {
     [directoryUsers]
   );
 
+  // Why: All Retests reporter filter is CODO-tester based (internal QA queue),
+  // not client testers or the full user directory.
   const uniqueReporters = useMemo(
     () =>
       sortNamedUsersActiveFirst(
-        directoryUsers.map(
-          (u: { id: string | number; username?: string; name?: string }) => ({
+        directoryUsers
+          .filter(
+            (u: {
+              role?: string;
+              tester_type?: string | null;
+            }) => {
+              const role = String(u.role || "").toLowerCase();
+              if (role === "tester") return isWorkforceUser(u);
+              // Admins sometimes file bugs that still enter retest.
+              return role === "admin";
+            }
+          )
+          .map((u: { id: string | number; username?: string; name?: string }) => ({
             id: String(u.id),
             name: u.username || u.name || "Unknown",
-          })
-        ),
+          })),
         directoryUsers
       ),
     [directoryUsers]
@@ -526,7 +539,7 @@ const Retests = () => {
                     <SelectValue placeholder="Fixed by" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All fixers</SelectItem>
+                    <SelectItem value="all">All developers</SelectItem>
                     {uniqueFixers.map((f) => (
                       <SelectItem key={f.id} value={f.id}>
                         {f.name}
@@ -546,10 +559,10 @@ const Retests = () => {
                     onValueChange={(v) => setFilter("reporterFilter", v)}
                   >
                     <SelectTrigger className={filterTriggerClass}>
-                      <SelectValue placeholder="Reporter" />
+                      <SelectValue placeholder="CODO tester" />
                     </SelectTrigger>
                     <SelectContent>
-                      <SelectItem value="all">All reporters</SelectItem>
+                      <SelectItem value="all">All CODO testers</SelectItem>
                       {uniqueReporters.map((r) => (
                         <SelectItem key={r.id} value={r.id}>
                           {r.name}

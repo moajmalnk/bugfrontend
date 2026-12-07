@@ -30,7 +30,7 @@ import {
   useUrlPagination,
 } from "@/hooks/useUrlPagination";
 import { resolveListTab } from "@/lib/listTabDefaults";
-import { cn } from "@/lib/utils";
+import { cn, isWorkforceUser } from "@/lib/utils";
 import { sortNamedUsersActiveFirst } from "@/lib/utils/userSort";
 import { bugService, Bug as BugType } from "@/services/bugService";
 import { userService } from "@/services/userService";
@@ -169,13 +169,14 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
 
   const bugs = useMemo(() => data?.bugs ?? [], [data?.bugs]);
 
+  // Why: Retests Fixed-by is who shipped the fix — developers/admins, not testers.
   const uniqueFixers = useMemo(
     () =>
       sortNamedUsersActiveFirst(
         directoryUsers
           .filter((u: { role?: string }) => {
             const role = String(u.role || "").toLowerCase();
-            return !role || role === "developer" || role === "admin" || role === "tester";
+            return role === "developer" || role === "admin";
           })
           .map((u: { id: string | number; username?: string; name?: string }) => ({
             id: String(u.id),
@@ -186,15 +187,25 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
     [directoryUsers]
   );
 
+  // Why: All Retests reporter filter is CODO-tester based (internal QA queue).
   const uniqueReporters = useMemo(
     () =>
       sortNamedUsersActiveFirst(
-        directoryUsers.map(
-          (u: { id: string | number; username?: string; name?: string }) => ({
+        directoryUsers
+          .filter(
+            (u: {
+              role?: string;
+              tester_type?: string | null;
+            }) => {
+              const role = String(u.role || "").toLowerCase();
+              if (role === "tester") return isWorkforceUser(u);
+              return role === "admin";
+            }
+          )
+          .map((u: { id: string | number; username?: string; name?: string }) => ({
             id: String(u.id),
             name: u.username || u.name || "Unknown",
-          })
-        ),
+          })),
         directoryUsers
       ),
     [directoryUsers]
@@ -325,7 +336,7 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
                   <SelectValue placeholder="Fixed by" />
                 </SelectTrigger>
                 <SelectContent position="popper" className="z-[60]">
-                  <SelectItem value="all">All fixers</SelectItem>
+                    <SelectItem value="all">All developers</SelectItem>
                   {uniqueFixers.map((f) => (
                     <SelectItem key={f.id} value={f.id}>
                       {f.name}
@@ -345,10 +356,10 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
                   onValueChange={(v) => setFilter("reporterFilter", v)}
                 >
                   <SelectTrigger className={filterTriggerClass}>
-                    <SelectValue placeholder="Reporter" />
+                    <SelectValue placeholder="CODO tester" />
                   </SelectTrigger>
                   <SelectContent position="popper" className="z-[60]">
-                    <SelectItem value="all">All reporters</SelectItem>
+                    <SelectItem value="all">All CODO testers</SelectItem>
                     {uniqueReporters.map((r) => (
                       <SelectItem key={r.id} value={r.id}>
                         {r.name}
