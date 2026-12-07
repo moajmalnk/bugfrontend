@@ -137,7 +137,13 @@ export function RetestsHistoryPanel({
           size="sm"
           className="h-9 shrink-0 rounded-xl font-semibold"
         >
-          <Link to={`/${role}/retests`}>
+          <Link
+            to={
+              role === "tester" || role === "developer"
+                ? `/${role}/retests?tab=my-retests`
+                : `/${role}/retests?tab=all-retests`
+            }
+          >
             Open retests
             <ArrowRight className="h-4 w-4 ml-1" />
           </Link>

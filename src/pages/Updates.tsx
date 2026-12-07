@@ -44,6 +44,7 @@ import {
 } from "@/hooks/useUrlPagination";
 import { UpdateTimingInfo, UpdateReviewStatusCell } from "@/components/updates/UpdateTimingInfo";
 import { ConvertUpdateDialog } from "@/components/updates/ConvertUpdateDialog";
+import { resolveListTab } from "@/lib/listTabDefaults";
 import { formatLocalDate } from "@/lib/utils/dateUtils";
 import { sortUsernamesActiveFirst } from "@/lib/utils/userSort";
 
@@ -127,9 +128,13 @@ const Updates = () => {
   const { currentUser } = useAuth();
   const location = useLocation();
   const listFromState = listReturnState(location.pathname, location.search);
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const mergeSearchParam = useMergeSearchParam();
-  const initialTab = searchParams.get("tab") || "all-updates";
+  const initialTab = resolveListTab(
+    "updates",
+    searchParams.get("tab"),
+    currentUser?.role
+  );
   const [activeTab, setActiveTab] = useState(initialTab);
   const {
     page: currentPage,
@@ -404,12 +409,26 @@ const Updates = () => {
     }
   }, [visibleProjects, projectFilter, setProjectFilter]);
 
-  // Keep tab in sync with URL changes (back/forward navigation)
+  // Keep tab in sync with URL; fill preferred My/All when tab is missing.
   useEffect(() => {
-    const urlTab = searchParams.get("tab") || "all-updates";
+    const urlTab = resolveListTab(
+      "updates",
+      searchParams.get("tab"),
+      currentUser?.role
+    );
     if (urlTab !== activeTab) setActiveTab(urlTab);
+    if (searchParams.get("tab") !== urlTab) {
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          p.set("tab", urlTab);
+          return p;
+        },
+        { replace: true }
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role]);
 
   const getTypeColor = (type: string) => {
     switch (type) {
@@ -465,9 +484,8 @@ const Updates = () => {
       value={activeTab}
       onValueChange={(val) => {
         setActiveTab(val);
-        mergeSearchParam("tab", val === "all-updates" ? null : val, {
-          replace: true,
-        });
+        // Keep both All and My in the URL so Back never loses the chosen scope.
+        mergeSearchParam("tab", val, { replace: true });
         setCurrentPage(1);
       }}
       className="w-full"

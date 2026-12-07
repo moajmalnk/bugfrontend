@@ -36,6 +36,7 @@ import {
   useResetUrlPageOnChange,
   useUrlPagination,
 } from "@/hooks/useUrlPagination";
+import { resolveListTab } from "@/lib/listTabDefaults";
 import { cn } from "@/lib/utils";
 import { formatLocalDate } from "@/lib/utils/dateUtils";
 import { sortNamedUsersActiveFirst } from "@/lib/utils/userSort";
@@ -58,18 +59,17 @@ import { Link, useLocation, useSearchParams } from "react-router-dom";
 
 const FIXED_STATUS = "fixed";
 const RETEST_PENDING = "retest_pending";
-const VALID_RETEST_TABS = new Set(["my-retests", "all-retests"]);
 
 /**
  * Why: Sidebar/deep links sometimes use `Tab` (capital T) or `tab=retests`.
- * Without normalizing, My Retests never activates and Radix shows a blank pane.
+ * Testers/developers default to My Retests; admins keep All.
  */
-function resolveRetestsTab(params: URLSearchParams): string {
-  const raw =
-    params.get("tab") ?? params.get("Tab") ?? "all-retests";
-  const normalized = String(raw).trim().toLowerCase();
-  if (normalized === "retests") return "all-retests";
-  return VALID_RETEST_TABS.has(normalized) ? normalized : "all-retests";
+function resolveRetestsTab(
+  params: URLSearchParams,
+  role?: string | null
+): string {
+  const raw = params.get("tab") ?? params.get("Tab");
+  return resolveListTab("retests", raw, role);
 }
 
 const TableRowSkeleton = () => (
@@ -216,7 +216,7 @@ const Retests = () => {
   const listFromState = listReturnState(location.pathname, location.search);
   const [searchParams, setSearchParams] = useSearchParams();
   const [activeTab, setActiveTab] = useState(() =>
-    resolveRetestsTab(searchParams)
+    resolveRetestsTab(searchParams, currentUser?.role)
   );
 
   const [filters, setFilter, clearFilters] = usePersistedFilters(
@@ -258,14 +258,13 @@ const Retests = () => {
   }, [searchTerm]);
 
   useEffect(() => {
-    const urlTab = resolveRetestsTab(searchParams);
+    const urlTab = resolveRetestsTab(searchParams, currentUser?.role);
     if (urlTab !== activeTab) setActiveTab(urlTab);
-    // Normalize capital-T / legacy query keys so refresh keeps My/All in sync.
+    // Normalize capital-T / legacy / missing tab so Back + refresh keep My/All honest.
     const hasLegacyTab = searchParams.has("Tab");
     const rawTab = searchParams.get("tab");
     const needsRewrite =
-      hasLegacyTab ||
-      (rawTab != null && resolveRetestsTab(searchParams) !== rawTab);
+      hasLegacyTab || rawTab == null || rawTab !== urlTab;
     if (needsRewrite) {
       setSearchParams(
         (prev) => {
@@ -278,7 +277,7 @@ const Retests = () => {
       );
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role]);
 
   // Why: My Retests is always "bugs I reported" — drop a stale All-tab reporter filter.
   useEffect(() => {
@@ -805,7 +804,8 @@ const Retests = () => {
         value={activeTab}
         onValueChange={(val) => {
           const next = resolveRetestsTab(
-            new URLSearchParams(`tab=${encodeURIComponent(val)}`)
+            new URLSearchParams(`tab=${encodeURIComponent(val)}`),
+            currentUser?.role
           );
           setActiveTab(next);
           setSearchParams((prev) => {

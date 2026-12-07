@@ -50,6 +50,7 @@ import {
   useResetUrlPageOnChange,
   listReturnState,
 } from "@/hooks/useUrlPagination";
+import { resolveListTab } from "@/lib/listTabDefaults";
 import { canReportBug } from "@/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { sortNamedUsersActiveFirst } from "@/lib/utils/userSort";
@@ -92,7 +93,11 @@ const Bugs = () => {
   const [isFilterSheetOpen, setIsFilterSheetOpen] = useState(false);
   const [accessError, setAccessError] = useState<string | null>(null);
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get("tab") || "all-bugs";
+  const initialTab = resolveListTab(
+    "bugs",
+    searchParams.get("tab"),
+    currentUser?.role
+  );
   const [activeTab, setActiveTab] = useState(initialTab);
 
   // Bugs list only supports pending / in_progress — drop stale filter values
@@ -184,12 +189,26 @@ const Bugs = () => {
     fetchProjects();
   }, []);
 
-  // Sync activeTab with URL (back/forward navigation)
+  // Sync activeTab with URL (back/forward); fill preferred My/All when tab is missing.
   useEffect(() => {
-    const urlTab = searchParams.get("tab") || "all-bugs";
+    const urlTab = resolveListTab(
+      "bugs",
+      searchParams.get("tab"),
+      currentUser?.role
+    );
     if (urlTab !== activeTab) setActiveTab(urlTab);
+    if (searchParams.get("tab") !== urlTab) {
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          p.set("tab", urlTab);
+          return p;
+        },
+        { replace: true }
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role]);
 
   useResetUrlPageOnChange(setCurrentPage, [
     activeTab,

@@ -28,6 +28,7 @@ import { ArrowLeft, ArrowRight, Check, X, Trash2, AlertCircle, Lock, CheckCircle
 import { CopyTextButton } from "@/components/ui/CopyTextButton";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getReturnPathFromState, useMergeSearchParam } from "@/hooks/useUrlPagination";
+import { withPreferredListTab } from "@/lib/listTabDefaults";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogClose } from "@/components/ui/dialog";
 import {
   AlertDialog,
@@ -312,10 +313,22 @@ const UpdateDetails = () => {
     };
   }, [projectMembersData, directoryUsers]);
 
-  const updatesListFallback = `/${currentUser?.role || "admin"}/updates`;
+  const updatesListFallback = withPreferredListTab(
+    `/${currentUser?.role || "admin"}/updates`,
+    "updates",
+    currentUser?.role
+  );
   const updatesBackPath = fromProject
-    ? `/${currentUser?.role || "admin"}/projects/${update?.project_id}?tab=updates`
-    : getReturnPathFromState(location.state, updatesListFallback);
+    ? `/${currentUser?.role || "admin"}/projects/${update?.project_id}?tab=${
+        currentUser?.role === "tester" || currentUser?.role === "developer"
+          ? "my-updates"
+          : "updates"
+      }`
+    : withPreferredListTab(
+        getReturnPathFromState(location.state, updatesListFallback),
+        "updates",
+        currentUser?.role
+      );
 
   useEffect(() => {
     // Only refetch if we don't have cached data or if it's stale

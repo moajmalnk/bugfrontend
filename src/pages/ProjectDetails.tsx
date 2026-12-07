@@ -142,6 +142,7 @@ import {
 import { useEffect, useState, useMemo } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { getReturnPathFromState } from "@/hooks/useUrlPagination";
+import { resolveListTab, withPreferredListTab } from "@/lib/listTabDefaults";
 import { useQuery } from "@tanstack/react-query";
 import { sortUsernamesActiveFirst, compareUsersActiveFirst } from "@/lib/utils/userSort";
 import {
@@ -615,10 +616,11 @@ const BugsWrapper = () => {
   const urlTab = searchParams.get("tab");
   const status = searchParams.get("status");
   
-  // Map main tab to internal tab if needed
+  const { currentUser } = useAuth();
+  // Map main tab to internal tab if needed — testers/devs land on My Bugs.
   let internalTab = urlTab;
-  if (urlTab === "bugs") {
-    internalTab = "all-bugs"; // Default to all-bugs when main bugs tab is selected
+  if (urlTab === "bugs" || !urlTab) {
+    internalTab = resolveListTab("bugs", urlTab === "bugs" ? "bugs" : urlTab, currentUser?.role);
   }
   
   // Create a custom Bugs component that accepts initial parameters
@@ -631,9 +633,14 @@ const RetestsWrapper = () => {
   const [searchParams] = useSearchParams();
   const urlTab = searchParams.get("tab");
 
+  const { currentUser } = useAuth();
   let internalTab = urlTab;
-  if (urlTab === "retests") {
-    internalTab = "all-retests";
+  if (urlTab === "retests" || !urlTab) {
+    internalTab = resolveListTab(
+      "retests",
+      urlTab === "retests" ? "retests" : urlTab,
+      currentUser?.role
+    );
   }
 
   if (!projectId) return null;
@@ -647,13 +654,16 @@ const FixesWrapper = () => {
   const urlTab = searchParams.get("tab");
   const status = searchParams.get("status");
   
-  // Map main tab to internal tab if needed
+  const { currentUser } = useAuth();
   let internalTab = urlTab;
-  if (urlTab === "fixes") {
-    internalTab = "all-fixes"; // Default to all-fixes when main fixes tab is selected
+  if (urlTab === "fixes" || !urlTab) {
+    internalTab = resolveListTab(
+      "fixes",
+      urlTab === "fixes" ? "fixes" : urlTab,
+      currentUser?.role
+    );
   }
   
-  // Create a custom Fixes component that accepts initial parameters
   return <FixesWithInitialParams projectId={projectId} initialTab={internalTab} initialStatus={status} />;
 };
 
@@ -664,13 +674,16 @@ const UpdatesWrapper = () => {
   const urlTab = searchParams.get("tab");
   const status = searchParams.get("status");
   
-  // Map main tab to internal tab if needed
+  const { currentUser } = useAuth();
   let internalTab = urlTab;
-  if (urlTab === "updates") {
-    internalTab = "all-updates"; // Default to all-updates when main updates tab is selected
+  if (urlTab === "updates" || !urlTab) {
+    internalTab = resolveListTab(
+      "updates",
+      urlTab === "updates" ? "updates" : urlTab,
+      currentUser?.role
+    );
   }
   
-  // Create a custom Updates component that accepts initial parameters
   return <UpdatesWithInitialParams projectId={projectId} initialTab={internalTab} initialStatus={status} />;
 };
 
@@ -704,7 +717,9 @@ const BugsWithInitialParams = ({ projectId, initialTab, initialStatus }: { proje
   const setProjectFilter = (value: string) => setFilter("projectFilter", value);
   const setBugTypeFilter = (value: string) => setFilter("bugTypeFilter", value);
   const setRaisedByFilter = (value: string) => setFilter("raisedByFilter", value);
-  const [activeTab, setActiveTab] = useState(initialTab || "all-bugs");
+  const [activeTab, setActiveTab] = useState(
+    () => resolveListTab("bugs", initialTab, currentUser?.role)
+  );
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [totalBugs, setTotalBugs] = useState(0);
@@ -725,24 +740,17 @@ const BugsWithInitialParams = ({ projectId, initialTab, initialStatus }: { proje
   // Update activeTab when initialTab changes
   useEffect(() => {
     if (initialTab) {
-      setActiveTab(initialTab);
+      setActiveTab(resolveListTab("bugs", initialTab, currentUser?.role));
     }
-  }, [initialTab]);
+  }, [initialTab, currentUser?.role]);
 
   // Sync activeTab with URL (back/forward navigation)
   useEffect(() => {
     const urlTab = searchParams.get("tab");
-    let targetTab = "all-bugs";
-    
-    if (urlTab === "my-bugs" || urlTab === "all-bugs") {
-      targetTab = urlTab;
-    } else if (urlTab === "bugs") {
-      targetTab = "all-bugs";
-    }
-    
+    const targetTab = resolveListTab("bugs", urlTab, currentUser?.role);
     if (targetTab !== activeTab) setActiveTab(targetTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role]);
 
   // Keep pagination in range when filters / page size change
   useEffect(() => {
@@ -1815,7 +1823,9 @@ const FixesWithInitialParams = ({ projectId, initialTab, initialStatus }: { proj
   const setBugTypeFilter = (value: string) => setFilter("bugTypeFilter", value);
   const setFixedByFilter = (value: string) => setFilter("fixedByFilter", value);
   const setVerificationFilter = (value: string) => setFilter("verificationFilter", value);
-  const [activeTab, setActiveTab] = useState(initialTab || "all-fixes");
+  const [activeTab, setActiveTab] = useState(
+    () => resolveListTab("fixes", initialTab, currentUser?.role)
+  );
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [totalBugs, setTotalBugs] = useState(0);
@@ -1824,24 +1834,17 @@ const FixesWithInitialParams = ({ projectId, initialTab, initialStatus }: { proj
   // Update activeTab when initialTab changes
   useEffect(() => {
     if (initialTab) {
-      setActiveTab(initialTab);
+      setActiveTab(resolveListTab("fixes", initialTab, currentUser?.role));
     }
-  }, [initialTab]);
+  }, [initialTab, currentUser?.role]);
 
   // Sync activeTab with URL (back/forward navigation)
   useEffect(() => {
     const urlTab = searchParams.get("tab");
-    let targetTab = "all-fixes";
-    
-    if (urlTab === "my-fixes" || urlTab === "all-fixes") {
-      targetTab = urlTab;
-    } else if (urlTab === "fixes") {
-      targetTab = "all-fixes";
-    }
-    
+    const targetTab = resolveListTab("fixes", urlTab, currentUser?.role);
     if (targetTab !== activeTab) setActiveTab(targetTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role]);
 
   useEffect(() => {
     setCurrentPage(1);
@@ -2922,7 +2925,9 @@ const UpdatesWithInitialParams = ({ projectId, initialTab, initialStatus }: { pr
   const setSearchTerm = (value: string) => setFilter("searchTerm", value);
   const setTypeFilter = (value: string) => setFilter("typeFilter", value);
   const setCreatedByFilter = (value: string) => setFilter("createdByFilter", value);
-  const [activeTab, setActiveTab] = useState(initialTab || "all-updates");
+  const [activeTab, setActiveTab] = useState(
+    () => resolveListTab("updates", initialTab, currentUser?.role)
+  );
   const [currentPage, setCurrentPage] = useState(1);
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [totalUpdates, setTotalUpdates] = useState(0);
@@ -2933,24 +2938,17 @@ const UpdatesWithInitialParams = ({ projectId, initialTab, initialStatus }: { pr
   // Update activeTab when initialTab changes
   useEffect(() => {
     if (initialTab) {
-      setActiveTab(initialTab);
+      setActiveTab(resolveListTab("updates", initialTab, currentUser?.role));
     }
-  }, [initialTab]);
+  }, [initialTab, currentUser?.role]);
 
   // Sync activeTab with URL (back/forward navigation)
   useEffect(() => {
     const urlTab = searchParams.get("tab");
-    let targetTab = "all-updates";
-    
-    if (urlTab === "my-updates" || urlTab === "all-updates") {
-      targetTab = urlTab;
-    } else if (urlTab === "updates") {
-      targetTab = "all-updates";
-    }
-    
+    const targetTab = resolveListTab("updates", urlTab, currentUser?.role);
     if (targetTab !== activeTab) setActiveTab(targetTab);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role]);
   
   // Fetch updates data
   useEffect(() => {
@@ -4877,9 +4875,13 @@ const ProjectDetails = () => {
   return (
     <div className="space-y-6 p-3 sm:p-4 md:p-6 lg:p-8 max-w-[1600px] mx-auto">
       <Link
-        to={getReturnPathFromState(
-          location.state,
-          `/${currentUser?.role || "tester"}/projects`
+        to={withPreferredListTab(
+          getReturnPathFromState(
+            location.state,
+            `/${currentUser?.role || "tester"}/projects`
+          ),
+          "projects",
+          currentUser?.role
         )}
         className="inline-flex items-center text-xs sm:text-sm text-muted-foreground hover:text-foreground transition-colors"
       >

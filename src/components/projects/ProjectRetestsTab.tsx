@@ -29,6 +29,7 @@ import {
   useResetUrlPageOnChange,
   useUrlPagination,
 } from "@/hooks/useUrlPagination";
+import { resolveListTab } from "@/lib/listTabDefaults";
 import { cn } from "@/lib/utils";
 import { sortNamedUsersActiveFirst } from "@/lib/utils/userSort";
 import { bugService, Bug as BugType } from "@/services/bugService";
@@ -60,16 +61,8 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
   const listFromState = listReturnState(location.pathname, location.search);
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const resolveTab = (tab: string | null | undefined) => {
-    const normalized = String(tab || "")
-      .trim()
-      .toLowerCase();
-    if (normalized === "my-retests" || normalized === "all-retests") {
-      return normalized;
-    }
-    if (normalized === "retests") return "all-retests";
-    return "all-retests";
-  };
+  const resolveTab = (tab: string | null | undefined) =>
+    resolveListTab("retests", tab, currentUser?.role);
 
   const [activeTab, setActiveTab] = useState(() =>
     resolveTab(initialTab ?? searchParams.get("tab") ?? searchParams.get("Tab"))

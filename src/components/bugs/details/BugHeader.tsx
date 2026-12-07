@@ -8,6 +8,7 @@ import { CopyBugForCursorButton } from "@/components/bugs/details/CopyBugForCurs
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/context/AuthContext";
+import { withPreferredListTab } from "@/lib/listTabDefaults";
 import { generateShareableUrl, getEffectiveRole } from "@/lib/utils";
 import { buildFullBugJourney, formatBugJourneyMessage } from "@/lib/bugJourney";
 import { bugService } from "@/services/bugService";
@@ -139,17 +140,27 @@ export const BugHeader = ({
     Boolean(bug.common_bug_read_only);
 
   const role = getEffectiveRole(authUser || {});
+  // Why: Prefer the exact list the user left (including My/All tab). When only
+  // from=retests|fixes is known, land testers/developers on their own tab.
   const backLink = isFromRetests
-    ? `/${role}/retests`
+    ? pathFromState && pathFromState.includes("/retests")
+      ? withPreferredListTab(pathFromState, "retests", role)
+      : withPreferredListTab(`/${role}/retests`, "retests", role)
     : isFromFixes
-      ? `/${role}/fixes`
+      ? pathFromState && pathFromState.includes("/fixes")
+        ? withPreferredListTab(pathFromState, "fixes", role)
+        : withPreferredListTab(`/${role}/fixes`, "fixes", role)
       : pathFromState && !fromParam
-        ? pathFromState
+        ? pathFromState.includes("/bugs")
+          ? withPreferredListTab(pathFromState, "bugs", role)
+          : pathFromState
         : isFromProject
-          ? `/${role}/projects/${bug.project_id}?tab=bugs`
+          ? `/${role}/projects/${bug.project_id}?tab=${
+              role === "tester" || role === "developer" ? "my-bugs" : "bugs"
+            }`
           : isFromCommonBugs
             ? `/${role}/common-bugs`
-            : `/${role}/bugs`;
+            : withPreferredListTab(`/${role}/bugs`, "bugs", role);
 
   const backText = isFromRetests
     ? "Back to Retests"

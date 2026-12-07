@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/context/AuthContext";
+import { listNavPath } from "@/lib/listTabDefaults";
 import { canAccessCodoStandards, canViewStandards, cn, getEffectiveRole, isWorkforceUser, showBugMessageInMainNav } from "@/lib/utils";
 import { getRoleDisplayLabel, isSuperAdminUser } from "@/lib/roleBadge";
 import { VerifiedBlueTick, isFullFledgedUser } from "@/components/ui/VerifiedBlueTick";
@@ -225,9 +226,11 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
 
   const isActive = (path: string) => {
     if (!role) return false;
-    const fullPath = `/${role}${path}`;
+    // Nav targets may include ?tab=my-* — match on pathname only.
+    const pathOnly = path.split("?")[0] || path;
+    const fullPath = `/${role}${pathOnly}`;
     // Highlight "Projects" for both /projects and /projects/ID
-    if (path === "/projects") {
+    if (pathOnly === "/projects") {
       return location.pathname.startsWith(fullPath);
     }
     // For other links, do a more specific match to avoid highlighting multiple items
@@ -544,7 +547,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
               />
             )}
             <NavLink
-              to="/projects"
+              to={listNavPath("projects", role)}
               icon={<FolderKanban className="h-5 w-5" />}
               label="Projects"
               badge={formatNavCount(navCounts.projects)}
@@ -600,28 +603,28 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
             {!isCreator && (
               <>
             <NavLink
-              to="/bugs"
+              to={listNavPath("bugs", role)}
               icon={<Bug className="h-5 w-5" />}
               label="Bugs"
               badge={formatNavCount(navCounts.bugs)}
               badgeTitle={`${navCounts.bugs} open bug${navCounts.bugs === 1 ? "" : "s"}`}
             />
             <NavLink
-              to="/retests"
+              to={listNavPath("retests", role)}
               icon={<ClipboardCheck className="h-5 w-5" />}
               label="Retests"
               badge={formatNavCount(navCounts.retests)}
               badgeTitle={`${navCounts.retests} retest${navCounts.retests === 1 ? "" : "s"} pending`}
             />
             <NavLink
-              to="/fixes"
+              to={listNavPath("fixes", role)}
               icon={<CheckCircle className="h-5 w-5" />}
               label="Fixes"
               badge={formatNavCount(navCounts.fixes)}
               badgeTitle={`${navCounts.fixes} verified fix${navCounts.fixes === 1 ? "" : "es"}`}
             />
             <NavLink
-              to="/updates"
+              to={listNavPath("updates", role)}
               icon={<Bell className="h-5 w-5" />}
               label="Updates"
               badge={formatNavCount(navCounts.updates)}

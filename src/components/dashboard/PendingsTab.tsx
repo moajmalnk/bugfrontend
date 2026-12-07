@@ -12,6 +12,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { UpdateReviewStatusCell } from "@/components/updates/UpdateTimingInfo";
+import { prefersOwnListTab, withPreferredListTab } from "@/lib/listTabDefaults";
 import { cn } from "@/lib/utils";
 import { bugService } from "@/services/bugService";
 import type { Update } from "@/services/updateService";
@@ -302,8 +303,8 @@ export function PendingsTab({
           gradient="from-orange-500 to-red-600"
           action={
             <Button asChild variant="ghost" size="sm" className="font-semibold">
-              <Link to={`/${role}/bugs`}>
-                All bugs
+              <Link to={withPreferredListTab(`/${role}/bugs`, "bugs", role)}>
+                {prefersOwnListTab(role) ? "My bugs" : "All bugs"}
                 <ArrowRight className="ml-1 h-4 w-4" />
               </Link>
             </Button>
@@ -326,8 +327,8 @@ export function PendingsTab({
           gradient="from-violet-500 to-purple-600"
           action={
             <Button asChild variant="ghost" size="sm" className="font-semibold">
-              <Link to={`/${role}/retests`}>
-                Open retests
+              <Link to={withPreferredListTab(`/${role}/retests`, "retests", role)}>
+                {prefersOwnListTab(role) ? "My retests" : "Open retests"}
                 <ArrowRight className="ml-1 h-4 w-4" />
               </Link>
             </Button>
@@ -362,8 +363,8 @@ export function PendingsTab({
           gradient="from-blue-500 to-indigo-600"
           action={
             <Button asChild variant="ghost" size="sm" className="font-semibold">
-              <Link to={`/${role}/updates`}>
-                All updates
+              <Link to={withPreferredListTab(`/${role}/updates`, "updates", role)}>
+                {prefersOwnListTab(role) ? "My updates" : "All updates"}
                 <ArrowRight className="ml-1 h-4 w-4" />
               </Link>
             </Button>

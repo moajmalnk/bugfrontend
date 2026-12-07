@@ -109,6 +109,7 @@ import {
   useResetUrlPageOnChange,
   listReturnState,
 } from "@/hooks/useUrlPagination";
+import { defaultListTab } from "@/lib/listTabDefaults";
 
 function formatProjectPlatformsLabel(value?: string | null): string | null {
   const platforms = parseProjectPlatforms(value);
@@ -308,7 +309,11 @@ const Projects = () => {
   const [deleteErrorMessage, setDeleteErrorMessage] = useState("");
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
-  const tabFromUrl = searchParams.get("tab") || (currentUser?.role === "admin" ? "all-projects" : currentUser?.role === "developer" ? "my-projects" : "overview");
+  const tabFromUrl =
+    searchParams.get("tab") ||
+    (currentUser?.role === "admin" || currentUser?.role === "developer"
+      ? defaultListTab("projects", currentUser?.role)
+      : "overview");
   const {
     page: currentPage,
     pageSize: itemsPerPage,

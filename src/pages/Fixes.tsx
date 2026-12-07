@@ -31,6 +31,7 @@ import {
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { useAuth } from "@/context/AuthContext";
 import { filterAssignedProjects } from "@/components/dashboard/roleDashboardShared";
+import { resolveListTab } from "@/lib/listTabDefaults";
 import { formatLocalDate } from "@/lib/utils/dateUtils";
 import { bugService, Bug as BugType } from "@/services/bugService";
 import { Project, projectService } from "@/services/projectService";
@@ -350,7 +351,11 @@ const Fixes = () => {
   const setBugTypeFilter = (value: string) => setFilter("bugTypeFilter", value);
   const setFixedByFilter = (value: string) => setFilter("fixedByFilter", value);
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = searchParams.get("tab") || "all-fixes";
+  const initialTab = resolveListTab(
+    "fixes",
+    searchParams.get("tab"),
+    currentUser?.role
+  );
   const [activeTab, setActiveTab] = useState(initialTab);
   const {
     page: currentPage,
@@ -366,12 +371,26 @@ const Fixes = () => {
     return () => window.clearTimeout(timer);
   }, [searchTerm]);
 
-  // Sync activeTab with URL
+  // Sync activeTab with URL; fill preferred My/All when tab is missing.
   useEffect(() => {
-    const urlTab = searchParams.get("tab") || "all-fixes";
+    const urlTab = resolveListTab(
+      "fixes",
+      searchParams.get("tab"),
+      currentUser?.role
+    );
     if (urlTab !== activeTab) setActiveTab(urlTab);
+    if (searchParams.get("tab") !== urlTab) {
+      setSearchParams(
+        (prev) => {
+          const p = new URLSearchParams(prev);
+          p.set("tab", urlTab);
+          return p;
+        },
+        { replace: true }
+      );
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role]);
 
   const fixerIdForQuery =
     activeTab === "my-fixes"
@@ -920,13 +939,6 @@ const Fixes = () => {
       </div>
     );
   };
-
-  // Keep tab in sync with URL changes (back/forward navigation)
-  React.useEffect(() => {
-    const urlTab = searchParams.get("tab") || "all-fixes";
-    if (urlTab !== activeTab) setActiveTab(urlTab);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
 
   const fixHeader = (
     <ListPageHeader
