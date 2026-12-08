@@ -48,7 +48,6 @@ import {
 import { formatLocalDate } from "@/lib/utils/dateUtils";
 import { canAccessCodoStandards, canReportBug, cn } from "@/lib/utils";
 import {
-  countSidebarCatalogProjects,
   computeProjectDurationDays,
   deadlineTimerToneClass,
   formatProjectDate,
@@ -1156,20 +1155,19 @@ const Projects = () => {
       cancelled = true;
     };
   }, [pageProjectIds, hasCodoStandards]);
-  const activeProjectsCount = useMemo(
-    () => countSidebarCatalogProjects(projects),
-    [projects]
-  );
+  // Why: Sidebar stays Ongoing-only; All Projects tab + header show the full live catalog.
+  const allProjectsCount = useMemo(() => projects.length, [projects]);
   const myProjectsCount = useMemo(
     () =>
-      projects.filter(
-        (project) =>
-          userProjectMemberships[project.id] && isProjectInSidebarCatalog(project)
-      ).length,
+      projects.filter((project) => userProjectMemberships[project.id]).length,
     [projects, userProjectMemberships]
   );
   const userProjectsCount =
-    currentUser?.role === "admin" ? activeProjectsCount : myProjectsCount;
+    currentUser?.role === "admin"
+      ? tabFromUrl === "my-projects"
+        ? myProjectsCount
+        : allProjectsCount
+      : myProjectsCount;
 
   // NOTE: The component's actual return is defined after helper functions below.
   // This placeholder was removed to avoid duplicate returns preventing dialogs from rendering.
@@ -2311,7 +2309,7 @@ const Projects = () => {
                     <span className="hidden sm:inline truncate">All Projects</span>
                     <span className="sm:hidden truncate">All</span>
                     <span className="ml-1 sm:ml-2 px-1.5 sm:px-2 py-0.5 sm:py-1 bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 rounded-full text-[10px] sm:text-xs font-bold shrink-0">
-                      {activeProjectsCount}
+                      {allProjectsCount}
                     </span>
                   </ListPageTabTrigger>
                   <ListPageTabTrigger value="my-projects">
