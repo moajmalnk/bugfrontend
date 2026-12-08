@@ -732,8 +732,9 @@ export function formValuesToPayload(values: ProjectFormValues): CreateProjectDat
 
 /**
  * Why: Sidebar badge and the default Projects list show live delivery only —
- * Ongoing projects. Completed, Release Ready, and Archived stay out of the
- * default catalog (open via Status filter), matching AdminSidebarCountsController.
+ * Ongoing projects. Completed, Release Ready, and Archived are available via
+ * Status → All statuses / Completed / Release Ready / Archived
+ * (matches AdminSidebarCountsController).
  */
 export function isProjectInSidebarCatalog(
   project?: { status?: ProjectStatus | string | null } | null

@@ -257,14 +257,15 @@ const Projects = () => {
   // Use persisted filters hook
   const [filters, setFilter, clearFilters] = usePersistedFilters("projects", {
     searchQuery: "",
-    statusFilter: "all",
+    // Why: Default catalog is Ongoing only; use "all" for every live status.
+    statusFilter: "active",
     categoryFilter: "all",
     developerFilter: "all",
     testerFilter: "all",
     clientFilter: "all",
   });
   const searchQuery = filters.searchQuery || "";
-  const statusFilter = filters.statusFilter || "all";
+  const statusFilter = filters.statusFilter || "active";
   const categoryFilter = filters.categoryFilter || "all";
   const developerFilter = filters.developerFilter || "all";
   const testerFilter = filters.testerFilter || "all";
@@ -765,12 +766,12 @@ const Projects = () => {
         (project) =>
           isProjectInSidebarCatalog(project) && !hasProjectTimelineDates(project)
       );
-    } else if (statusFilter !== "all") {
-      filtered = filtered.filter((project) => project.status === statusFilter);
-    } else if (!searchQuery.trim()) {
-      // Why: Default All Status hides closed/archived like the archived-only vault —
-      // Completed / Release Ready / Archived stay behind their Status filter.
+    } else if (statusFilter === "all") {
+      // Literally every live project (Ongoing + Completed + Release Ready + Archived).
+    } else if (statusFilter === "active" || statusFilter === "") {
       filtered = filtered.filter((project) => isProjectInSidebarCatalog(project));
+    } else {
+      filtered = filtered.filter((project) => project.status === statusFilter);
     }
 
     if (categoryFilter === "none") {
@@ -1079,7 +1080,7 @@ const Projects = () => {
 
   const activeFilterLabels = [
     searchQuery && "Search",
-    statusFilter !== "all" && "Status",
+    statusFilter !== "active" && "Status",
     categoryFilter !== "all" && "Category",
     developerFilter !== "all" && "Developer",
     testerFilter !== "all" && "Tester",
@@ -1246,8 +1247,8 @@ const Projects = () => {
                       <SelectValue placeholder="Status" />
                     </SelectTrigger>
                     <SelectContent position="popper" className="z-[60]">
-                      <SelectItem value="all">All Status</SelectItem>
-                      <SelectItem value="active">Active</SelectItem>
+                      <SelectItem value="active">Ongoing</SelectItem>
+                      <SelectItem value="all">All statuses</SelectItem>
                       <SelectItem value="overdue">Overdue</SelectItem>
                       <SelectItem value="due_today">Due today</SelectItem>
                       <SelectItem value="due_soon">Due soon</SelectItem>
