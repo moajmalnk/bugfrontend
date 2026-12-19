@@ -78,10 +78,17 @@ function countByStatus(bugs: Bug[]) {
 }
 
 async function loadTesterDashboard(userId: string) {
-  const [allProjects, myBugsResult, fixedInProjects] = await Promise.all([
+  const [allProjects, myBugsResult, retestResult] = await Promise.all([
     projectService.getProjects(),
-    bugService.getBugs({ page: 1, limit: 100, userId }),
-    bugService.getBugs({ page: 1, limit: 40, status: "fixed" }),
+    // Why: Pipeline and period filters need the reporter's full live catalog, not a page sample.
+    bugService.getAllBugs({ userId }),
+    bugService.getBugs({
+      page: 1,
+      limit: 40,
+      status: "fixed",
+      verificationFilter: "retest_pending",
+      userId,
+    }),
   ]);
 
   const projects = filterAssignedProjects(allProjects, userId);
@@ -91,24 +98,21 @@ async function loadTesterDashboard(userId: string) {
   const myOpen = sortBugsByPriority(
     myBugs.filter((b) => b.status === "pending" || b.status === "in_progress")
   );
-
-  // Why: Prefer bugs this tester reported that are now fixed; fall back to project fixed list.
-  const myReportedFixed = sortBugsByPriority(
-    myBugs.filter((b) => b.status === "fixed")
-  );
-  const projectFixed = sortBugsByPriority(fixedInProjects.bugs || []);
-  const toVerify =
-    myReportedFixed.length > 0
-      ? myReportedFixed
-      : projectFixed.filter((b) => String(b.reported_by) === String(userId));
+  const toVerify = sortBugsByPriority(retestResult.bugs || []);
+  const totalBugs =
+    myBugsResult.pagination?.totalBugs ?? myCounts.total;
 
   return {
     projects,
     health,
     myBugs,
-    myCounts,
+    myCounts: { ...myCounts, total: totalBugs },
     myOpen,
-    toVerify: (toVerify.length > 0 ? toVerify : projectFixed).slice(0, 40),
+    toVerify,
+    toVerifyCount:
+      retestResult.pagination?.counts?.myRetestPending ??
+      retestResult.pagination?.totalBugs ??
+      toVerify.length,
     myOpenFacet: myBugsResult.pagination?.counts?.myOpen ?? myCounts.open,
   };
 }
@@ -213,7 +217,7 @@ export default function TesterDashboard() {
         },
         {
           title: "To verify",
-          value: data.toVerify.length,
+          value: data.toVerifyCount,
           hint: "Fixed bugs awaiting check",
           icon: ClipboardCheck,
           gradient: "from-violet-500 to-purple-600",

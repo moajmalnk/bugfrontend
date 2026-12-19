@@ -29,7 +29,7 @@ import {
   useResetUrlPageOnChange,
   useUrlPagination,
 } from "@/hooks/useUrlPagination";
-import { resolveListTab } from "@/lib/listTabDefaults";
+import { listFilterScope, resolveListTab } from "@/lib/listTabDefaults";
 import { cn, isWorkforceUser } from "@/lib/utils";
 import { sortNamedUsersActiveFirst } from "@/lib/utils/userSort";
 import { bugService, Bug as BugType } from "@/services/bugService";
@@ -76,7 +76,8 @@ export function ProjectRetestsTab({ projectId, initialTab }: ProjectRetestsTabPr
       bugTypeFilter: "all",
       fixedByFilter: "all",
       reporterFilter: "all",
-    }
+    },
+    listFilterScope(currentUser)
   );
 
   const searchTerm = filters.searchTerm || "";

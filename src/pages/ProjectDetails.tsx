@@ -83,7 +83,8 @@ import { useAuth } from "@/context/AuthContext";
 import { useActivityLogger } from "@/hooks/useActivityLogger";
 import { usePersistedFilters } from "@/hooks/usePersistedFilters";
 import { ENV } from "@/lib/env";
-import { canAccessCodoStandards, canReportBug } from "@/lib/utils";
+import { listFilterScope } from "@/lib/listTabDefaults";
+import { canAccessCodoStandards, canReportBug, getEffectiveRole } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import {
   getProjectStatusLabel,
@@ -149,6 +150,23 @@ import {
   getVerificationFilterKey,
   VERIFICATION_FILTER_OPTIONS,
 } from "@/lib/verificationUtils";
+
+/** Impersonation stores the acting token in sessionStorage for this tab only. */
+function getProjectAuthToken(): string | null {
+  return (
+    sessionStorage.getItem("token") ||
+    localStorage.getItem("auth_token") ||
+    localStorage.getItem("token")
+  );
+}
+
+function bugSearchHaystack(bug: {
+  title?: string | null;
+  description?: string | null;
+  id?: string | number | null;
+}): string {
+  return `${bug.title || ""} ${bug.description || ""} ${bug.id || ""}`.toLowerCase();
+}
 
 // Skeleton components for loading state
 const ProjectHeaderSkeleton = () => (
@@ -696,14 +714,18 @@ const BugsWithInitialParams = ({ projectId, initialTab, initialStatus }: { proje
   const [skeletonLoading, setSkeletonLoading] = useState(true);
   
   // Use persisted filters hook with project-specific key
-  const [filters, setFilter, clearFilters] = usePersistedFilters(`project_bugs_${projectId || 'default'}`, {
-    searchTerm: "",
-    priorityFilter: "all",
-    statusFilter: initialStatus || "all",
-    projectFilter: "all",
-    bugTypeFilter: "all",
-    raisedByFilter: "all",
-  });
+  const [filters, setFilter, clearFilters] = usePersistedFilters(
+    `project_bugs_${projectId || 'default'}`,
+    {
+      searchTerm: "",
+      priorityFilter: "all",
+      statusFilter: initialStatus || "all",
+      projectFilter: "all",
+      bugTypeFilter: "all",
+      raisedByFilter: "all",
+    },
+    listFilterScope(currentUser)
+  );
   const searchTerm = filters.searchTerm || "";
   const priorityFilter = filters.priorityFilter || "all";
   const statusFilter = filters.statusFilter || initialStatus || "all";
@@ -724,6 +746,9 @@ const BugsWithInitialParams = ({ projectId, initialTab, initialStatus }: { proje
   const [itemsPerPage, setItemsPerPage] = useState(10);
   const [totalBugs, setTotalBugs] = useState(0);
   const [pendingBugsCount, setPendingBugsCount] = useState(0);
+  const [bugListPagination, setBugListPagination] = useState<{
+    counts?: { open?: number; myOpen?: number };
+  } | null>(null);
 
   // Bugs list only supports pending / in_progress — drop stale filter values
   useEffect(() => {
@@ -768,27 +793,20 @@ const BugsWithInitialParams = ({ projectId, initialTab, initialStatus }: { proje
       setLoading(true);
       setSkeletonLoading(true);
       
-      const data = await bugService.getBugs({
-        projectId: projectId,
-        page: 1,
-        limit: 1000,
-      });
-      const seen = new Set<string>();
-      const uniqueBugs = (data.bugs || []).filter((bug) => {
-        const id = String(bug?.id ?? "");
-        if (!id || seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      });
+      const data = await bugService.getAllProjectBugs(projectId || "");
+      const uniqueBugs = data.bugs || [];
       setBugs(uniqueBugs);
+      setBugListPagination(data.pagination || null);
       setCurrentPage(1);
-      setTotalBugs(data.pagination.totalBugs);
-      
-      // Calculate pending bugs from all fetched bugs
-      const pendingCount = uniqueBugs.filter(
-        (bug) => bug.status === "pending"
-      ).length;
-      setPendingBugsCount(pendingCount);
+      setTotalBugs(data.pagination?.totalBugs ?? uniqueBugs.length);
+
+      // Open work is pending + in progress — same SQL facet admin and tester lists use.
+      const openCount =
+        data.pagination?.counts?.open ??
+        uniqueBugs.filter(
+          (bug) => bug.status === "pending" || bug.status === "in_progress"
+        ).length;
+      setPendingBugsCount(openCount);
       
       setSkeletonLoading(false);
     } catch (error) {
@@ -821,9 +839,7 @@ const BugsWithInitialParams = ({ projectId, initialTab, initialStatus }: { proje
     
     // Apply additional filters
     return filteredByTab.filter((bug) => {
-      const matchesSearch =
-        bug.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        bug.description.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesSearch = bugSearchHaystack(bug).includes(searchTerm.toLowerCase());
       const matchesPriority =
         priorityFilter === "all" || bug.priority === priorityFilter;
       const matchesStatus =
@@ -889,13 +905,17 @@ const BugsWithInitialParams = ({ projectId, initialTab, initialStatus }: { proje
     const validStatuses = ["pending", "in_progress"];
     switch (tabType) {
       case "all-bugs":
-        return bugs.filter((bug) => validStatuses.includes(bug.status)).length;
+        return typeof bugListPagination?.counts?.open === "number"
+          ? bugListPagination.counts.open
+          : bugs.filter((bug) => validStatuses.includes(bug.status)).length;
       case "my-bugs":
-        return bugs.filter(
-          (bug) =>
-            String(bug.reported_by) === String(currentUser?.id) &&
-            validStatuses.includes(bug.status)
-        ).length;
+        return typeof bugListPagination?.counts?.myOpen === "number"
+          ? bugListPagination.counts.myOpen
+          : bugs.filter(
+              (bug) =>
+                String(bug.reported_by) === String(currentUser?.id) &&
+                validStatuses.includes(bug.status)
+            ).length;
       default:
         return 0;
     }
@@ -1799,15 +1819,19 @@ const FixesWithInitialParams = ({ projectId, initialTab, initialStatus }: { proj
   const [skeletonLoading, setSkeletonLoading] = useState(true);
   
   // Use persisted filters hook with project-specific key
-  const [filters, setFilter, clearFilters] = usePersistedFilters(`project_fixes_${projectId || 'default'}`, {
-    searchTerm: "",
-    priorityFilter: "all",
-    statusFilter: initialStatus || "all",
-    projectFilter: "all",
-    bugTypeFilter: "all",
-    fixedByFilter: "all",
-    verificationFilter: "all",
-  });
+  const [filters, setFilter, clearFilters] = usePersistedFilters(
+    `project_fixes_${projectId || 'default'}`,
+    {
+      searchTerm: "",
+      priorityFilter: "all",
+      statusFilter: initialStatus || "all",
+      projectFilter: "all",
+      bugTypeFilter: "all",
+      fixedByFilter: "all",
+      verificationFilter: "all",
+    },
+    listFilterScope(currentUser)
+  );
   const searchTerm = filters.searchTerm || "";
   const priorityFilter = filters.priorityFilter || "all";
   const statusFilter = filters.statusFilter || initialStatus || "all";
@@ -1869,20 +1893,11 @@ const FixesWithInitialParams = ({ projectId, initialTab, initialStatus }: { proj
       setLoading(true);
       setSkeletonLoading(true);
       
-      const data = await bugService.getBugs({
-        projectId: projectId,
-        page: 1,
-        limit: 1000,
-      });
+      const data = await bugService.getAllProjectBugs(projectId || "");
       // Fixes tab: fixed + rejected (rejected = closed on our side)
-      const seen = new Set<string>();
-      const resolvedBugs = (data.bugs || []).filter((bug) => {
-        if (bug.status !== "fixed" && bug.status !== "rejected") return false;
-        const id = String(bug?.id ?? "");
-        if (!id || seen.has(id)) return false;
-        seen.add(id);
-        return true;
-      });
+      const resolvedBugs = (data.bugs || []).filter(
+        (bug) => bug.status === "fixed" || bug.status === "rejected"
+      );
       setBugs(resolvedBugs);
       setCurrentPage(1);
       setTotalBugs(resolvedBugs.length);
@@ -1922,9 +1937,7 @@ const FixesWithInitialParams = ({ projectId, initialTab, initialStatus }: { proj
     
     // Apply additional filters
     return filteredByTab.filter((bug) => {
-      const matchesSearch =
-        bug.title.toLowerCase().includes(searchTerm.toLowerCase()) ||
-        bug.description.toLowerCase().includes(searchTerm.toLowerCase());
+      const matchesSearch = bugSearchHaystack(bug).includes(searchTerm.toLowerCase());
       const matchesPriority =
         priorityFilter === "all" || bug.priority === priorityFilter;
       const matchesStatus =
@@ -2913,11 +2926,15 @@ const UpdatesWithInitialParams = ({ projectId, initialTab, initialStatus }: { pr
   const [skeletonLoading, setSkeletonLoading] = useState(true);
   
   // Use persisted filters hook with project-specific key
-  const [filters, setFilter, clearFilters] = usePersistedFilters(`project_updates_${projectId || 'default'}`, {
-    searchTerm: "",
-    typeFilter: "all",
-    createdByFilter: "all",
-  });
+  const [filters, setFilter, clearFilters] = usePersistedFilters(
+    `project_updates_${projectId || 'default'}`,
+    {
+      searchTerm: "",
+      typeFilter: "all",
+      createdByFilter: "all",
+    },
+    listFilterScope(currentUser)
+  );
   const searchTerm = filters.searchTerm || "";
   const typeFilter = filters.typeFilter || "all";
   const createdByFilter = filters.createdByFilter || "all";
@@ -3903,6 +3920,14 @@ const ProjectDetails = () => {
   const [project, setProject] = useState<Project | null>(null);
   const [projectOwner, setProjectOwner] = useState<ProjectUser | null>(null);
   const [bugs, setBugs] = useState<BugType[]>([]);
+  const [bugPagination, setBugPagination] = useState<{
+    totalBugs?: number;
+    counts?: {
+      open?: number;
+      resolved?: number;
+      retestPending?: number;
+    };
+  } | null>(null);
   const [sharedTasks, setSharedTasks] = useState<SharedTask[]>([]);
   const [updates, setUpdates] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -3933,8 +3958,10 @@ const ProjectDetails = () => {
     }
     
     // Set default tab based on user role
-    if (currentUser?.role === "tester") return "fixes";
-    if (currentUser?.role === "developer") return "bugs";
+    // Testers raise and track open bugs; landing on My Fixes hid that catalog.
+    const role = getEffectiveRole(currentUser || {});
+    if (role === "tester") return "bugs";
+    if (role === "developer") return "bugs";
     return "overview"; // default for admins
   };
   const [activeTab, setActiveTab] = useState(getDefaultTab());
@@ -4026,7 +4053,7 @@ const ProjectDetails = () => {
       }
 
       try {
-        const token = localStorage.getItem("token");
+        const token = getProjectAuthToken();
         const response = await fetch(
           `${ENV.API_URL}/projects/get_members.php?project_id=${projectId}`,
           {
@@ -4124,7 +4151,7 @@ const ProjectDetails = () => {
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [searchParams]);
+  }, [searchParams, currentUser?.role, currentUser?.role_id]);
 
   // Reset bug page when bug filters change or tab changes to bugs
   useEffect(() => {
@@ -4179,7 +4206,7 @@ const ProjectDetails = () => {
 
       // Only fetch project owner if created_by is present and valid
       if (projectData.created_by && isValidUUID(projectData.created_by)) {
-        const token = localStorage.getItem("token");
+        const token = getProjectAuthToken();
         try {
           const response = await fetch(
             `${ENV.API_URL}/users/get.php?id=${projectData.created_by}`,
@@ -4218,21 +4245,9 @@ const ProjectDetails = () => {
 
   const fetchProjectBugs = async () => {
     try {
-      const { bugs: fetched } = await bugService.getBugs({
-        projectId,
-        page: 1,
-        limit: 1000,
-      });
-      // Why: Prefer unique bug ids so tab badges match SQL counts (not JOIN fan-out).
-      const seen = new Set<string>();
-      setBugs(
-        (fetched || []).filter((bug) => {
-          const id = String(bug?.id ?? "");
-          if (!id || seen.has(id)) return false;
-          seen.add(id);
-          return true;
-        })
-      );
+      const { bugs: fetched, pagination } = await bugService.getAllProjectBugs(projectId || "");
+      setBugs(fetched || []);
+      setBugPagination(pagination || null);
     } catch (error) {
       toast({
         title: "Error",
@@ -4344,7 +4359,7 @@ const ProjectDetails = () => {
 
     try {
       setIsAdding(true);
-      const token = localStorage.getItem("token");
+      const token = getProjectAuthToken();
       
       // Optimize: Process all member additions in parallel for faster response
       const addRequests = selectedUsers.map(async (userId) => {
@@ -4458,7 +4473,7 @@ const ProjectDetails = () => {
     if (!memberToRemove) return;
 
     try {
-      const token = localStorage.getItem("token");
+      const token = getProjectAuthToken();
 
       // Find the member to get their username for activity logging
       const memberToLog = [...members, ...admins].find(
@@ -4564,23 +4579,29 @@ const ProjectDetails = () => {
       const retested = bug.tester_retested;
       return retested !== null && retested !== undefined && String(retested) !== "";
     };
+    const facetOpen = bugPagination?.counts?.open;
+    const facetRetests = bugPagination?.counts?.retestPending;
+    const facetResolved = bugPagination?.counts?.resolved;
     return {
-      raised: uniqueBugs.length,
-      bugs: openBugs.length,
+      raised: bugPagination?.totalBugs ?? uniqueBugs.length,
+      bugs: typeof facetOpen === "number" ? facetOpen : openBugs.length,
       highBugs: openBugs.filter((bug) => bug.priority === "high").length,
       inProgress: uniqueBugs.filter((bug) => bug.status === "in_progress").length,
-      retests: uniqueBugs.filter(isRetestPending).length,
+      retests: typeof facetRetests === "number" ? facetRetests : uniqueBugs.filter(isRetestPending).length,
       verified: uniqueBugs.filter(isRetestDone).length,
-      fixes: uniqueBugs.filter(
-        (bug) =>
-          bug.status === "fixed" ||
-          bug.status === "rejected" ||
-          bug.status === "duplicate"
-      ).length,
+      fixes:
+        typeof facetResolved === "number"
+          ? facetResolved
+          : uniqueBugs.filter(
+              (bug) =>
+                bug.status === "fixed" ||
+                bug.status === "rejected" ||
+                bug.status === "duplicate"
+            ).length,
       updates: updates.length,
       tasks: sharedTasks.length,
     };
-  }, [bugs, updates, sharedTasks]);
+  }, [bugs, bugPagination, updates, sharedTasks]);
 
   const projectBottomSheetTabs = useMemo(
     () =>
@@ -4963,7 +4984,7 @@ const ProjectDetails = () => {
                   <Bug className="h-3 w-3" />
                   {projectTabCounts.bugs} open
                   <span className="font-normal text-red-700/70 dark:text-red-300/70">
-                    · {bugs.length} total
+                    · {projectTabCounts.raised} total
                   </span>
                 </span>
               </div>

@@ -222,6 +222,36 @@ export const bugService = {
   },
 
   /**
+   * Why: Project tabs used to sample the first 1,000 rows, so admin and tester
+   * badges drifted from SQL totals on large projects. Page until every live bug is loaded.
+   */
+  async getAllBugs(params: BugListParams = {}): Promise<{ bugs: Bug[]; pagination: any }> {
+    const limit = 1000;
+    const first = await this.getBugs({ ...params, page: 1, limit });
+    const totalPages = Math.max(1, Number(first.pagination?.totalPages) || 1);
+    const seen = new Set<string>();
+    const bugs: Bug[] = [];
+    const pushUnique = (rows: Bug[]) => {
+      for (const bug of rows || []) {
+        const id = String(bug?.id ?? "");
+        if (!id || seen.has(id)) continue;
+        seen.add(id);
+        bugs.push(bug);
+      }
+    };
+    pushUnique(first.bugs);
+    for (let page = 2; page <= totalPages; page += 1) {
+      const next = await this.getBugs({ ...params, page, limit });
+      pushUnique(next.bugs);
+    }
+    return { bugs, pagination: first.pagination };
+  },
+
+  async getAllProjectBugs(projectId: string | number): Promise<{ bugs: Bug[]; pagination: any }> {
+    return this.getAllBugs({ projectId });
+  },
+
+  /**
    * Why: Dashboard KPIs need full SQL COUNTs (optional from/to), not LIMIT samples.
    */
   async getDashboardStats(opts: { from?: string; to?: string } = {}): Promise<{

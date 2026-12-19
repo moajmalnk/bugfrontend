@@ -56,7 +56,18 @@ export function defaultListTab(
     return "";
   }
 
+  // Testers verify other people's fixes — "My Fixes" is fixed_by, so it is empty for them.
+  if (kind === "fixes" && r === "tester") return tabs.all;
+
   return prefersOwnListTab(r) ? tabs.mine : tabs.all;
+}
+
+/** Scope persisted list filters so admin and impersonated tester views cannot leak into each other. */
+export function listFilterScope(
+  user?: { id?: string | number | null; admin_id?: string | number | null } | null
+): string | undefined {
+  if (user?.id == null || String(user.id).trim() === "") return undefined;
+  return user.admin_id ? `imp:${user.id}` : String(user.id);
 }
 
 /** Resolve a URL/search tab (or legacy alias) to a concrete list tab. */
