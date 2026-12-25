@@ -1,4 +1,5 @@
 import { bugMetaTextLines } from "@/lib/bugMetaUtils";
+import { getAppNotificationIcon } from "@/components/seasonal/seasonalIcons";
 
 class NotificationService {
   private readonly STORAGE_KEY = 'notification_settings';
@@ -111,7 +112,7 @@ class NotificationService {
 
     new Notification('BugRicer Notification Test', {
       body: 'This is a test notification from BugRicer',
-      icon: '/notification-icon.png',
+      icon: getAppNotificationIcon(),
       badge: '/notification-badge-96.png',
     });
 
@@ -159,7 +160,7 @@ class NotificationService {
 
     new Notification(title, {
       body,
-      icon: '/notification-icon.png',
+      icon: getAppNotificationIcon(),
       badge: '/notification-badge-96.png',
       tag: `bug-${type}-${Date.now()}`, // Prevents duplicate notifications
       silent: true, // BugRicer chime plays separately

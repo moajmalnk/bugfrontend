@@ -13,7 +13,7 @@
       "destination": "/privacy-policy.html"
     },
     {
-      "source": "/((?!assets/|service-worker\\.js|firebase-messaging-sw\\.js|manifest\\.json|version\\.json|robots\\.txt|sitemap\\.xml|llms\\.txt|favicon\\.ico|browserconfig\\.xml|apple-touch-icon\\.png|icon-.*\\.png|og-image\\.png|share-target|api/|br-api/).*)",
+      "source": "/((?!assets/|seasonal-icons/|brand/|service-worker\\.js|firebase-messaging-sw\\.js|manifest\\.json|version\\.json|robots\\.txt|sitemap\\.xml|llms\\.txt|favicon.*\\.(?:ico|png)|browserconfig\\.xml|apple-touch-icon\\.png|icon-.*\\.png|notification-.*\\.png|og-image\\.png|share-target|api/|br-api/).*)",
       "destination": "/index.html"
     }
   ],
@@ -56,6 +56,19 @@
     },
     {
       "source": "/manifest.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/manifest+json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/seasonal-icons/manifest.json",
       "headers": [
         {
           "key": "Content-Type",

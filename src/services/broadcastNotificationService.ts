@@ -1,5 +1,6 @@
 import { bugMetaTextLines } from "@/lib/bugMetaUtils";
 import { ENV } from "@/lib/env";
+import { getAppFaviconIco } from "@/components/seasonal/seasonalIcons";
 import { notificationService } from "./notificationService";
 
 interface BroadcastNotification {
@@ -196,7 +197,7 @@ class BroadcastNotificationService {
       // Show the notification
       const browserNotification = new Notification(notification.title, {
         body: notification.message,
-        icon: '/favicon.ico',
+        icon: getAppFaviconIco(),
         tag: `broadcast-${notification.id}`,
         requireInteraction: false,
         silent: true, // BugRicer chime plays separately

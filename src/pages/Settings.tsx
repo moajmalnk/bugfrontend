@@ -37,6 +37,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/use-toast";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useSeasonal } from "@/components/seasonal/SeasonalContext";
 import { usePermissions } from "@/hooks/usePermissions";
 import {
   defaultCheckInCutoffSettings,
@@ -64,6 +65,7 @@ import {
   Save,
   Settings as SettingsIcon,
   Shield,
+  Snowflake,
   Sun,
   Tags,
   Users,
@@ -75,6 +77,11 @@ const Settings = () => {
   const { currentUser } = useAuth();
   const { hasPermission, isLoading } = usePermissions(null);
   const { theme, toggleTheme } = useTheme();
+  const {
+    phase: seasonalPhase,
+    enabled: seasonalEnabled,
+    setEnabled: setSeasonalEnabled,
+  } = useSeasonal();
   const [autoAssign, setAutoAssign] = useState(true);
   const [initialAutoAssign, setInitialAutoAssign] = useState(true);
   const [officeLocation, setOfficeLocation] = useState<OfficeLocationSettings>(
@@ -531,6 +538,32 @@ const Settings = () => {
                         />
                       </div>
                     </div>
+
+                    {seasonalPhase ? (
+                      <div className="rounded-2xl border border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-900/80 p-4 sm:p-5">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                          <div className="flex items-start gap-3">
+                            <div className="p-2 rounded-xl bg-sky-100 dark:bg-sky-900/40 shrink-0">
+                              <Snowflake className="h-5 w-5 text-sky-600 dark:text-sky-400" />
+                            </div>
+                            <div className="space-y-1">
+                              <Label htmlFor="seasonalEffects" className="text-base font-semibold text-gray-900 dark:text-white">
+                                Seasonal effects
+                              </Label>
+                              <p className="text-sm text-gray-600 dark:text-gray-400">
+                                Gentle snowfall, holiday greeting, and festive app icons until 31 Dec. Saved on this device only.
+                              </p>
+                            </div>
+                          </div>
+                          <Switch
+                            id="seasonalEffects"
+                            checked={seasonalEnabled}
+                            onCheckedChange={setSeasonalEnabled}
+                            className="self-start sm:self-center"
+                          />
+                        </div>
+                      </div>
+                    ) : null}
 
                     <div className="rounded-2xl border border-gray-200/70 dark:border-gray-700/70 bg-white/80 dark:bg-gray-900/80 p-4 sm:p-5">
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">

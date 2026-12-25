@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Bell, Download, Share, Smartphone, X } from "lucide-react";
+import { Bell, Download, Share, X } from "lucide-react";
+import { SEASONAL_ICON_PATHS } from "@/components/seasonal/seasonalIcons";
+import { useSeasonal } from "@/components/seasonal/SeasonalContext";
 import { Button } from "@/components/ui/button";
 import {
   requestNotificationPermission,
@@ -98,6 +100,7 @@ function clearLegacyDismiss() {
  */
 export function PWAEngagementPrompt() {
   const { currentUser } = useAuth();
+  const { decorationsVisible } = useSeasonal();
   const [open, setOpen] = useState(false);
   const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [installing, setInstalling] = useState(false);
@@ -568,11 +571,24 @@ export function PWAEngagementPrompt() {
           >
             <div className="flex items-start justify-between gap-3 p-5 pb-3">
               <div className="flex items-start gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600/15 border border-blue-500/30">
+                <div
+                  className={cn(
+                    "flex h-11 w-11 shrink-0 items-center justify-center rounded-xl overflow-hidden",
+                    installDone
+                      ? "bg-blue-600/15 border border-blue-500/30"
+                      : "bg-white border border-slate-700/60 shadow-sm"
+                  )}
+                >
                   {installDone ? (
                     <Bell className="h-5 w-5 text-violet-400" />
                   ) : (
-                    <Smartphone className="h-5 w-5 text-blue-400" />
+                    <img
+                      src={decorationsVisible ? SEASONAL_ICON_PATHS.icon192 : "/icon-192.png"}
+                      alt=""
+                      aria-hidden="true"
+                      className="h-full w-full object-contain"
+                      decoding="async"
+                    />
                   )}
                 </div>
                 <div>

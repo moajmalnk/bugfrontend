@@ -71,18 +71,41 @@
     <meta name="apple-mobile-web-app-title" content="BugRicer" />
 
     <!-- Tab icon: transparent mark. Dark chrome gets the white ink; light chrome gets the black ink. -->
-    <link rel="icon" type="image/png" href="/favicon-dark.png" media="(prefers-color-scheme: dark)">
-    <link rel="icon" type="image/png" href="/favicon-light.png" media="(prefers-color-scheme: light)">
-    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+    <link id="br-favicon-dark" rel="icon" type="image/png" href="/favicon-dark.png" media="(prefers-color-scheme: dark)">
+    <link id="br-favicon-light" rel="icon" type="image/png" href="/favicon-light.png" media="(prefers-color-scheme: light)">
+    <link id="br-apple-touch-icon" rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 
-    <!-- PWA Manifest — deferred so it leaves the critical request chain -->
+    <!-- Seasonal icon & deferred PWA manifest (Dec 15 – Dec 31 IST; auto-reverts at 00:00 IST on Jan 1) -->
     <script>
-      window.addEventListener('load', function () {
-        var l = document.createElement('link');
-        l.rel = 'manifest';
-        l.href = '/manifest.json';
-        document.head.appendChild(l);
-      });
+      (function () {
+        var seasonal = false;
+        try {
+          var ua = navigator.userAgent || '';
+          var isBot = /googlebot|bingbot|slurp|duckduckbot|baiduspider|yandexbot/i.test(ua);
+          var prefOff = localStorage.getItem('bugricer-seasonal-effects') === 'off';
+          if (!isBot && !prefOff) {
+            var ist = new Date(Date.now() + 19800000);
+            seasonal = ist.getUTCMonth() === 11 && ist.getUTCDate() >= 15 && ist.getUTCDate() <= 31;
+          }
+          if (seasonal) {
+            var d = document.getElementById('br-favicon-dark');
+            var l = document.getElementById('br-favicon-light');
+            var a = document.getElementById('br-apple-touch-icon');
+            if (d) d.href = '/seasonal-icons/favicon-dark.png';
+            if (l) l.href = '/seasonal-icons/favicon-light.png';
+            if (a) a.href = '/seasonal-icons/apple-touch-icon.png';
+          }
+        } catch (e) {}
+
+        window.addEventListener('load', function () {
+          if (document.getElementById('br-manifest')) return;
+          var m = document.createElement('link');
+          m.id = 'br-manifest';
+          m.rel = 'manifest';
+          m.href = seasonal ? '/seasonal-icons/manifest.json' : '/manifest.json';
+          document.head.appendChild(m);
+        });
+      })();
     </script>
     <meta name="theme-color" media="(prefers-color-scheme: light)" content="#2563eb" />
     <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />

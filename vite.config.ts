@@ -112,6 +112,10 @@ export default defineConfig(({ mode }) => {
             path.resolve(__dirname, "dist/manifest.json"),
             origin
           );
+          patchPwaManifestFile(
+            path.resolve(__dirname, "dist/seasonal-icons/manifest.json"),
+            origin
+          );
         },
       },
       ...(isProd

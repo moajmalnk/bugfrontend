@@ -164,7 +164,7 @@ const Home = () => {
           <div className="text-center">
             {/* Logo */}
             <h1 className="mb-8 flex justify-center">
-              <BrandLogo className="h-14 sm:h-16" />
+              <BrandLogo seasonal className="h-14 sm:h-16" />
             </h1>
             <p className="text-lg sm:text-xl md:text-2xl text-slate-600 dark:text-slate-400 mb-8 max-w-3xl mx-auto">
               Advanced Bug Tracking & Project Management Platform

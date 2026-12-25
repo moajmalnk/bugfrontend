@@ -14,6 +14,8 @@ import { AdminActiveUsersStrip } from "@/components/users/AdminActiveUsersStrip"
 import StandardsGates from "@/components/standards/StandardsGates";
 import { BrandLogo } from "@/components/brand/BrandLogo";
 import { WorkspaceLaunchSkeleton } from "@/components/onboarding/WorkspaceLaunchSkeleton";
+import { SeasonalGreetingStrip } from "@/components/seasonal/SeasonalGreetingStrip";
+import { useSeasonal } from "@/components/seasonal/SeasonalContext";
 
 // Non-critical widgets: loaded in separate chunks so they never block first paint.
 const FirebaseListener = lazy(() => import("../messaging/FirebaseListener"));
@@ -62,7 +64,7 @@ const MobileTopBar = memo(function MobileTopBar({
         >
           <Menu className="h-5 w-5" />
         </Button>
-        <BrandLogo className="h-7 w-[8.5rem]" />
+        <BrandLogo seasonal className="h-7 w-[8.5rem]" />
       </div>
 
       <div className="flex items-center gap-0.5 shrink-0">
@@ -95,6 +97,17 @@ const MobileTopBar = memo(function MobileTopBar({
     </div>
   );
 });
+
+/** Holds the holiday strip with its own bottom gap so page content below never needs to know about it. */
+function SeasonalGreetingSlot({ firstName }: { firstName: string }) {
+  const { phase, decorationsVisible } = useSeasonal();
+  if (!phase || !decorationsVisible) return null;
+  return (
+    <div className="pb-4 sm:pb-6">
+      <SeasonalGreetingStrip firstName={firstName} />
+    </div>
+  );
+}
 
 const LayoutFooter = memo(function LayoutFooter({ role }: { role: string }) {
   return (
@@ -263,7 +276,12 @@ export const MainLayout = ({ children }: MainLayoutProps) => {
               </div>
             ) : (
               <div className="min-w-0 w-full px-3 py-4 sm:px-4 md:px-6 lg:px-8">
-                <div className="mx-auto w-full min-w-0 max-w-7xl">{children}</div>
+                <div className="mx-auto w-full min-w-0 max-w-7xl">
+                  <SeasonalGreetingSlot
+                    firstName={(currentUser.name || currentUser.username || "").trim().split(/\s+/)[0] || ""}
+                  />
+                  {children}
+                </div>
                 <LayoutFooter role={currentUser.role} />
               </div>
             )}

@@ -1,4 +1,6 @@
 import { DEFAULT_AVATAR_LOGO } from "@/lib/avatarUrl";
+import { SEASONAL_ICON_PATHS } from "@/components/seasonal/seasonalIcons";
+import { useSeasonal } from "@/components/seasonal/SeasonalContext";
 import { cn } from "@/lib/utils";
 
 type BrandAvatarProps = {
@@ -18,6 +20,11 @@ export function BrandAvatar({
   imgClassName,
   alt = "BugRicer",
 }: BrandAvatarProps) {
+  const { decorationsVisible } = useSeasonal();
+  const src = decorationsVisible
+    ? SEASONAL_ICON_PATHS.markBlack
+    : DEFAULT_AVATAR_LOGO;
+
   return (
     <span
       className={cn(
@@ -26,9 +33,13 @@ export function BrandAvatar({
       )}
     >
       <img
-        src={DEFAULT_AVATAR_LOGO}
+        src={src}
         alt={alt}
-        className={cn("h-full w-full object-contain p-[14%]", imgClassName)}
+        className={cn(
+          "h-full w-full object-contain",
+          decorationsVisible ? "p-[10%]" : "p-[14%]",
+          imgClassName
+        )}
         decoding="async"
       />
     </span>

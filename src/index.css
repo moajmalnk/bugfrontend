@@ -385,3 +385,36 @@ body::-webkit-scrollbar-track,
     vertical-align: baseline;
   }
 }
+
+/* Holiday season decorations (components/seasonal). Motion only when the OS allows it. */
+@media (prefers-reduced-motion: no-preference) {
+  .seasonal-twinkle {
+    animation: seasonal-twinkle 2.4s ease-in-out infinite;
+  }
+
+  .seasonal-hat-sway {
+    animation: seasonal-hat-sway 4.5s ease-in-out infinite;
+  }
+}
+
+@keyframes seasonal-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.35;
+    transform: scale(0.8);
+  }
+}
+
+@keyframes seasonal-hat-sway {
+  0%,
+  100% {
+    transform: rotate(-12deg);
+  }
+  50% {
+    transform: rotate(-7deg);
+  }
+}

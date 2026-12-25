@@ -29,16 +29,24 @@ function toAbsoluteUrl(url) {
   return self.location.origin + (url.charAt(0) === '/' ? url : '/' + url);
 }
 
+function isHolidaySeasonIst() {
+  var ist = new Date(Date.now() + 19800000);
+  return ist.getUTCMonth() === 11 && ist.getUTCDate() >= 15 && ist.getUTCDate() <= 31;
+}
+
 function resolveNotificationPayload(payload) {
   const data = payload && payload.data ? payload.data : {};
   const notification = payload && payload.notification ? payload.notification : {};
+  const defaultIcon = isHolidaySeasonIst()
+    ? '/seasonal-icons/notification-icon.png'
+    : '/notification-icon.png';
 
   return {
     title: data.title || notification.title || 'BugRicer',
     body: data.body || notification.body || 'You have a new update.',
     url: toAbsoluteUrl(data.click_action || data.url || '/notifications'),
     image: data.image || notification.image || '',
-    icon: data.icon || toAbsoluteUrl('/notification-icon.png'),
+    icon: data.icon || toAbsoluteUrl(defaultIcon),
     badge: data.badge || toAbsoluteUrl('/notification-badge-96.png'),
     tag: data.tag || ('bugricer-' + (data.bug_id || data.notification_id || Date.now())),
     unreadCount: Number(data.unread_count || 0),

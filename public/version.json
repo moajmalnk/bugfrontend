@@ -1,1 +1,6 @@
-{"version":"1.0.30","timestamp":"2026-10-13T03:35:00.000Z","build":"notification-icon-transparent","environment":"production"}
+{
+  "version": "1.0.31",
+  "build": "seasonal-holiday-icons",
+  "timestamp": "2026-12-25T13:55:00.000Z",
+  "environment": "production"
+}

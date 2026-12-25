@@ -5,6 +5,7 @@ import { useAuth } from "@/context/AuthContext";
 import { getFirebaseMessagingInstance } from "@/firebase-messaging-sw";
 import { notificationService } from "@/services/notificationService";
 import { bindNotificationSoundUnlock } from "@/lib/notificationSound";
+import { getAppNotificationIcon } from "@/components/seasonal/seasonalIcons";
 
 function resolvePayload(payload: MessagePayload) {
   const data = payload.data ?? {};
@@ -35,7 +36,7 @@ function showSystemNotification(
   try {
     const options: NotificationOptions & { image?: string; renotify?: boolean } = {
       body,
-      icon: "/notification-icon.png",
+      icon: getAppNotificationIcon(),
       badge: "/notification-badge-96.png",
       tag: `bugricer-${url}`,
       renotify: true,

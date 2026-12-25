@@ -22,6 +22,7 @@ import { useLoadingErrorModal } from "@/hooks/useLoadingErrorModal";
 import { BugProvider } from "@/context/BugContext";
 import { NotificationProvider } from "@/context/NotificationContext";
 import { ThemeProvider } from "@/context/ThemeContext";
+import { SeasonalProvider, useSeasonal } from "@/components/seasonal/SeasonalContext";
 import { broadcastNotificationService } from "@/services/broadcastNotificationService";
 import NetworkError from './components/NetworkError';
 import { AuthProvider } from "./context/AuthContext";
@@ -41,6 +42,34 @@ const LazyPWAEngagementPrompt = lazy(() =>
     default: m.PWAEngagementPrompt,
   }))
 );
+
+const LazySeasonalLayer = lazy(() => import("@/components/seasonal/SeasonalLayer"));
+
+/** Why: snowfall/New Year code is decorative — fetch it only in season and after first paint is idle. */
+function DeferredSeasonalLayer({ suppressed }: { suppressed: boolean }) {
+  const { phase, celebrateYear } = useSeasonal();
+  const active = phase !== null || celebrateYear !== null;
+  const [ready, setReady] = useState(false);
+
+  useEffect(() => {
+    if (!active || ready) return;
+    const enable = () => setReady(true);
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(enable, { timeout: 2500 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const t = window.setTimeout(enable, 1200);
+    return () => window.clearTimeout(t);
+  }, [active, ready]);
+
+  if (!active || !ready) return null;
+
+  return (
+    <Suspense fallback={null}>
+      <LazySeasonalLayer suppressed={suppressed} />
+    </Suspense>
+  );
+}
 
 /** Why: PWA/Firebase messaging chunk is unused on guest landing — load only after auth + idle. */
 function DeferredPWAEngagementPrompt() {
@@ -327,6 +356,7 @@ function AppContent() {
         <RouteConfig />
         <KeyboardShortcuts />
         <PrivacyOverlay visible={privacy} />
+        <DeferredSeasonalLayer suppressed={privacy} />
         <ContextMenu
           mouseX={contextMenu.mouseX}
           mouseY={contextMenu.mouseY}
@@ -437,6 +467,7 @@ function App() {
           >
             <ThemeProvider>
               <AccessibilityProvider>
+                <SeasonalProvider>
                 <AppProviders queryClient={queryClient}>
                   <AuthProvider>
                     <BugProvider>
@@ -454,6 +485,7 @@ function App() {
                   </BugProvider>
                 </AuthProvider>
               </AppProviders>
+                </SeasonalProvider>
             </AccessibilityProvider>
           </ThemeProvider>
         </Router>

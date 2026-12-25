@@ -385,7 +385,7 @@ const ResetPassword = () => {
     <AuthShell>
       <div className="rounded-2xl border border-border/60 bg-card/80 p-6 shadow-xl backdrop-blur-xl sm:p-8">
         <div className="text-center">
-          <BrandLogo className="mx-auto mb-5 h-10" />
+          <BrandLogo seasonal className="mx-auto mb-5 h-10" />
           <h1 className="text-2xl font-bold tracking-tight text-foreground">Set a new password</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             Choose a strong password you haven't used before on BugRicer.

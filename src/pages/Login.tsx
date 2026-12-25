@@ -336,7 +336,7 @@ const Login = () => {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 via-blue-50 to-indigo-100 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 px-4">
         <div className="text-center">
-          <BrandLogo className="mx-auto mb-4 h-10" />
+          <BrandLogo seasonal className="mx-auto mb-4 h-10" />
           <p className="text-slate-600 dark:text-slate-400 font-medium">
             Loading...
           </p>
@@ -1147,7 +1147,7 @@ const Login = () => {
           }`}>
           {/* Header Section */}
           <div className="text-center px-4 sm:px-6 md:px-8 pt-6 sm:pt-8 pb-4 sm:pb-6">
-            <BrandLogo className="mx-auto mb-4 h-11 sm:mb-6 sm:h-12" />
+            <BrandLogo seasonal className="mx-auto mb-4 h-11 sm:mb-6 sm:h-12" />
             <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mb-2 sm:mb-3 tracking-tight">
               Welcome back
             </h1>

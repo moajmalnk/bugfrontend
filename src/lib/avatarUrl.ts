@@ -91,7 +91,13 @@ export function resolveAvatarUrl(
 
   if (raw.startsWith("/")) {
     // Public app assets stay on the frontend origin; only API uploads go to backend.
-    if (raw.startsWith("/brand/") || raw === "/logo.png") return raw;
+    if (
+      raw.startsWith("/brand/") ||
+      raw.startsWith("/seasonal-icons/") ||
+      raw === "/logo.png"
+    ) {
+      return raw;
+    }
     return `${getBackendOrigin()}${raw}`;
   }
 

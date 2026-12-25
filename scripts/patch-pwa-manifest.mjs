@@ -10,7 +10,9 @@ import { fileURLToPath } from "url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dirname, "..");
 const MANIFEST_PATH = path.join(ROOT, "public/manifest.json");
+const SEASONAL_MANIFEST_PATH = path.join(ROOT, "public/seasonal-icons/manifest.json");
 const DIST_MANIFEST_PATH = path.join(ROOT, "dist/manifest.json");
+const DIST_SEASONAL_MANIFEST_PATH = path.join(ROOT, "dist/seasonal-icons/manifest.json");
 
 const DEFAULT_ORIGIN = "https://bugs.bugricer.com";
 
@@ -45,7 +47,9 @@ export function patchPwaManifestFile(manifestPath, origin = resolveOrigin()) {
 export function patchPwaManifests() {
   const origin = resolveOrigin();
   const patchedPublic = patchPwaManifestFile(MANIFEST_PATH, origin);
+  patchPwaManifestFile(SEASONAL_MANIFEST_PATH, origin);
   const patchedDist = patchPwaManifestFile(DIST_MANIFEST_PATH, origin);
+  patchPwaManifestFile(DIST_SEASONAL_MANIFEST_PATH, origin);
   return { origin, patchedPublic, patchedDist };
 }
 

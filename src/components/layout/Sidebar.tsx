@@ -49,7 +49,9 @@ import {
   UserRoundSearch,
   Palette,
   Server,
+  Snowflake,
 } from "lucide-react";
+import { useSeasonal } from "@/components/seasonal/SeasonalContext";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { NotificationPopover } from "@/components/notifications/NotificationPopover";
@@ -211,6 +213,11 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
   const location = useLocation();
   const { hasPermission, isSuper } = usePermissions(null);
   const { setOpen: setSearchOpen } = useGlobalSearchModal();
+  const {
+    phase: seasonalPhase,
+    enabled: seasonalEnabled,
+    setEnabled: setSeasonalEnabled,
+  } = useSeasonal();
   const role = getEffectiveRole(currentUser || {});
   const isCreator = role === "creator";
   // Why: Bridge legacy ENUM admin until all new permission keys are seeded/granted.
@@ -519,7 +526,7 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
       <div className="flex-shrink-0 px-5 pb-4 pt-[max(1.5rem,calc(0.75rem+env(safe-area-inset-top)))] overflow-visible">
         <div className="flex items-start justify-between gap-3 overflow-visible">
           <div className="flex min-w-0 flex-1 flex-col gap-1.5 overflow-visible">
-            <BrandLogo className="h-11 w-[13rem] max-w-full shrink-0 overflow-visible" />
+            <BrandLogo seasonal className="h-11 w-[13rem] max-w-full shrink-0 overflow-visible" />
           </div>
           <div className="flex shrink-0 items-center gap-0.5 pt-0.5">
             <ImpersonateIndicator />
@@ -897,6 +904,25 @@ export const Sidebar = ({ className, closeSidebar }: SidebarProps) => {
           >
             <Search className="h-5 w-5" />
           </Button>
+          {seasonalPhase ? (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              className={cn(
+                "h-10 w-10 shrink-0 rounded-xl hover:bg-accent/50",
+                seasonalEnabled
+                  ? "text-sky-500 hover:text-sky-600 dark:text-sky-300"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+              onClick={() => setSeasonalEnabled(!seasonalEnabled)}
+              aria-pressed={seasonalEnabled}
+              aria-label={seasonalEnabled ? "Turn off holiday effects" : "Turn on holiday effects"}
+              title={seasonalEnabled ? "Snow on/off: on" : "Snow on/off: off"}
+            >
+              <Snowflake className="h-5 w-5" />
+            </Button>
+          ) : null}
         </div>
       </div>
     </nav>

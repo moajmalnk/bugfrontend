@@ -30,16 +30,24 @@ function fcmToAbsoluteUrl(url) {
   return self.location.origin + (url.charAt(0) === '/' ? url : '/' + url);
 }
 
+function isHolidaySeasonIst() {
+  var ist = new Date(Date.now() + 19800000);
+  return ist.getUTCMonth() === 11 && ist.getUTCDate() >= 15 && ist.getUTCDate() <= 31;
+}
+
 function fcmResolveNotificationPayload(payload) {
   const data = payload && payload.data ? payload.data : {};
   const notification = payload && payload.notification ? payload.notification : {};
+  const defaultIcon = isHolidaySeasonIst()
+    ? '/seasonal-icons/notification-icon.png'
+    : '/notification-icon.png';
 
   return {
     title: data.title || notification.title || 'BugRicer',
     body: data.body || notification.body || 'You have a new update.',
     url: fcmToAbsoluteUrl(data.click_action || data.url || '/notifications'),
     image: data.image || notification.image || '',
-    icon: data.icon || fcmToAbsoluteUrl('/notification-icon.png'),
+    icon: data.icon || fcmToAbsoluteUrl(defaultIcon),
     badge: data.badge || fcmToAbsoluteUrl('/notification-badge-96.png'),
     tag: data.tag || ('bugricer-' + (data.bug_id || data.notification_id || Date.now())),
     unreadCount: Number(data.unread_count || 0),
@@ -157,7 +165,7 @@ self.addEventListener('notificationclick', function (event) {
 
 // Stable per deploy — must NOT use new Date() here (causes endless SW updates + page reload loops).
 // Keep in sync with public/version.json when you bump releases.
-const APP_CACHE_VERSION = '1.0.30';
+const APP_CACHE_VERSION = '1.0.31';
 const CACHE_SUFFIX = APP_CACHE_VERSION.replace(/[^a-zA-Z0-9._-]/g, '-');
 const CACHE_NAME = `bugricer-v${CACHE_SUFFIX}`;
 const STATIC_CACHE = `bugricer-static-v${CACHE_SUFFIX}`;
@@ -180,6 +188,15 @@ const CRITICAL_RESOURCES = [
   '/notification-icon-96.png',
   '/notification-badge-96.png',
   '/apple-touch-icon.png',
+  '/seasonal-icons/manifest.json',
+  '/seasonal-icons/favicon-light.png',
+  '/seasonal-icons/favicon-dark.png',
+  '/seasonal-icons/icon-192.png',
+  '/seasonal-icons/icon-512.png',
+  '/seasonal-icons/icon-maskable-192.png',
+  '/seasonal-icons/icon-maskable-512.png',
+  '/seasonal-icons/notification-icon.png',
+  '/seasonal-icons/apple-touch-icon.png',
   '/404.mp4',
 ];
 
